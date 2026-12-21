@@ -362,6 +362,8 @@ class Decoder:
         voce (alcune versioni la copiano su entrambi) se ne fa la media, invece di sommarla e saturare."""
         Lf, Rf = L.astype(np.float64), R.astype(np.float64)   # in interi il prodotto traboccherebbe
         eL, eR = float(Lf @ Lf), float(Rf @ Rf)
+        if eL == 0.0 and eR == 0.0:
+            return L                # silenzio su entrambi
         if eR < 0.01 * eL:
             return L
         if eL < 0.01 * eR:

@@ -2,6 +2,11 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Ascolto nel registro (v7.14): anche le trasmissioni ricevute in ascolto manuale (scheda Ascolto) entrano nel
+Registro, sotto il banco «Ascolto», con modo, TG, ID e slot; prima comparivano solo le soste dello scanner e della
+scansione delle memorie. Le chiamate della scansione memorie ora sono collegate alla loro riga «Memorie».
+Corretto un errore (divisione per zero) con l'audio muto di dsd-fme su entrambi gli slot.
+
 Aggiorna da GitHub (v7.13): Impostazioni → Aggiorna Spectra → Da GitHub. «Controlla» mostra la versione su
 github.com/iw0fzp/Spectra e l'elenco delle modifiche; «Aggiorna da GitHub» conserva la versione attuale in
 ~/spectra.prev, scarica l'ultima e riavvia. La prima volta collega da solo la cartella al repository. Avvisa se

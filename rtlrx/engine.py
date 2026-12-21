@@ -938,7 +938,12 @@ class Engine(threading.Thread):
             return
         if self.hold and self.hold.get("pending"):
             self._confirm_hold(now)
-        row = {"session_id": self.hold["sid"] if self.hold else None, "freq": freq,
+        sid = self.hold["sid"] if self.hold else None
+        if sid is None and self.state == "memscan" and self.mscan:
+            sid = self.mscan.get("sid")
+        if sid is None and self.state == "listen":
+            sid = self._listen_session(call, freq, mode)
+        row = {"session_id": sid, "freq": freq,
                "start_ts": call["start"], "end_ts": call["last"], "mode": mode,
                "slot": call.get("slot") if call.get("slot") in ("1", "2") else None,
                "tg": call.get("tg"), "src": call.get("src"), "callsign": ident["callsign"],
@@ -947,6 +952,30 @@ class Engine(threading.Thread):
         row["id"] = self.store.add_call(row)
         row["duration"] = round(dur, 1)
         self.ev.emit(dict(row, t="call"))
+
+    def _listen_session(self, call, freq, mode):
+        """Ascolto manuale: le chiamate vanno nel registro sotto una sessione «Ascolto», come le soste
+        dello scanner (senza sessione la riga non comparirebbe)."""
+        c = self.chain
+        snr = float(getattr(c, "last_snr", 0.0) or 0.0) if c is not None else 0.0
+        gap = float(self.cfg.section("scan").get("session_gap_s", 8.0) or 8.0)
+        try:
+            sid, new = self.store.log_hit(freq, "Ascolto", snr, call["start"], gap)
+            self.store.touch(freq, snr, call["last"])     # la sessione dura quanto la chiamata
+            kw = {"listened": True} if new else {}
+            if mode and mode not in ("FM", "AUTO", "AUTO2"):
+                kw["mode"] = mode
+            elif new and mode == "FM":
+                kw["mode"] = "FM"
+            info = dict(self.decoder.info) if self.decoder.running else {}
+            if info:
+                kw["info"] = info
+            if kw:
+                self.store.set_info(sid, **kw)
+            return sid
+        except Exception:  # noqa: BLE001
+            log.exception("sessione di ascolto non registrata")
+            return None
 
     def _active_calls(self, now):
         out = []
