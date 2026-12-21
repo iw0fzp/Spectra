@@ -267,3 +267,5 @@ button.mscan.off { color: #f08a8a; border-color: #7a3333; opacity: .85; }
 .ac-lbl { background: rgba(8,10,11,.8) !important; color: #e8fff3 !important; border: 0 !important; box-shadow: none !important; font: 11px ui-monospace, monospace; padding: 1px 4px !important; }
 .ac-lbl::before { display: none; }
 .badge.adsb { background: #b7791f; color: #fff; }
+#ghStatus { white-space: pre-wrap; }
+#ghLog { margin: 4px 0 8px; padding-left: 18px; font-size: 13px; max-height: 180px; overflow-y: auto; }

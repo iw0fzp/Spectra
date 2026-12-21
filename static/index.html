@@ -14,7 +14,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.12</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.13</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -560,6 +560,15 @@
   </details>
   <details class="box sect">
     <summary>Aggiorna Spectra</summary>
+    <h3>Da GitHub</h3>
+    <p class="hint">Scarica l'ultima versione da <a href="https://github.com/iw0fzp/Spectra" target="_blank" rel="noopener">github.com/iw0fzp/Spectra</a> e riavvia Spectra. Impostazioni, memorie e registro restano; la versione attuale viene conservata in <code>~/spectra.prev</code>.</p>
+    <div class="row">
+      <button id="btnGhCheck">Controlla</button>
+      <button id="btnGhUpd" class="primary" disabled>Aggiorna da GitHub</button>
+    </div>
+    <p id="ghStatus" class="mono muted"></p>
+    <ul id="ghLog" class="muted"></ul>
+    <h3>Da file</h3>
     <p class="hint">Scegli il file <code>install-spectra.sh</code> che hai ricevuto (dal computer o dal telefono) e premi Aggiorna: Spectra installa i file nuovi e si riavvia da solo; la pagina si ricarica quando ha finito. Impostazioni, memorie e registro restano. La versione precedente viene conservata in <code>~/spectra.prev</code>.</p>
     <div class="row">
       <input id="updFile" type="file" accept=".sh,.txt,text/plain,application/x-sh">

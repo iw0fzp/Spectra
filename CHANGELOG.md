@@ -2,6 +2,12 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Aggiorna da GitHub (v7.13): Impostazioni → Aggiorna Spectra → Da GitHub. «Controlla» mostra la versione su
+github.com/iw0fzp/Spectra e l'elenco delle modifiche; «Aggiorna da GitHub» conserva la versione attuale in
+~/spectra.prev, scarica l'ultima e riavvia. La prima volta collega da solo la cartella al repository. Avvisa se
+cambiano parti di sistema (install.sh, requirements, system/) che vanno completate da SSH. «Torna alla versione
+precedente» e il caricamento di install-spectra.sh continuano a funzionare.
+
 Pronto per GitHub (v7.12): licenza GPL-3.0, README riscritto come pagina d'ingresso, novità spostate in questo
 file, .gitignore (data/ e venv/ non vanno mai nel repository). La password predefinita dell'hotspot, se lasciata
 vuota durante l'installazione, ora è casuale invece di essere uguale per tutti.

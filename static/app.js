@@ -1392,6 +1392,46 @@ $('#btnUpd').onclick = async () => {
   setTimeout(poll, 3000);
 };
 
+/* ---------------- aggiornamento da GitHub ---------------- */
+let GH = null;
+const SYS_NOTE = files => `Cambiano anche parti di sistema (${files.join(', ')}): dopo l'aggiornamento completa da SSH con  cd ~/spectra && sudo ./install.sh`;
+$('#btnGhCheck').onclick = async () => {
+  $('#btnGhCheck').disabled = true; $('#btnGhUpd').disabled = true;
+  $('#ghStatus').textContent = 'Controllo su GitHub…'; $('#ghLog').innerHTML = '';
+  const r = await fetch('/api/update/github', { cache: 'no-store' });
+  const j = await r.json().catch(() => ({}));
+  $('#btnGhCheck').disabled = false;
+  if (!r.ok) { $('#ghStatus').textContent = j.error || `Errore ${r.status}`; return; }
+  GH = j;
+  const c = vcmp(j.remote, j.current);
+  let t = `Su GitHub: versione ${j.remote} (${j.commit}) · installata: ${j.current}`;
+  if (j.up_to_date) t += ' · già aggiornato';
+  else if (c < 0) t += ' · ATTENZIONE: su GitHub c\'è una versione più vecchia';
+  else if (!j.linked) t += ' · primo collegamento a GitHub';
+  if (j.system_changed.length && !j.up_to_date) t += '\n' + SYS_NOTE(j.system_changed);
+  $('#ghStatus').textContent = t;
+  $('#ghLog').innerHTML = (j.commits || []).map(x => `<li><span class="mono">${esc(x.date)}</span> ${esc(x.msg)}</li>`).join('');
+  $('#btnGhUpd').disabled = j.up_to_date;
+};
+$('#btnGhUpd').onclick = async () => {
+  if (!GH) return;
+  const old = vcmp(GH.remote, GH.current) < 0;
+  if (!confirm(`Installare da GitHub Spectra ${GH.remote}? Ora hai la ${GH.current}.` + (old ? '\nATTENZIONE: è una versione più vecchia.' : '') + '\nSpectra si riavvierà da solo.')) return;
+  $('#btnGhUpd').disabled = $('#btnGhCheck').disabled = true;
+  $('#ghStatus').textContent = 'Aggiornamento da GitHub in corso…';
+  const r = await fetch('/api/update/github', { method: 'POST' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { $('#ghStatus').textContent = j.error || `Errore ${r.status}`; $('#btnGhUpd').disabled = $('#btnGhCheck').disabled = false; return; }
+  if (j.system_changed && j.system_changed.length) toast(SYS_NOTE(j.system_changed));
+  $('#ghStatus').textContent = `Installata la ${j.version}: riavvio in corso, la pagina si ricaricherà da sola…`;
+  const t0 = Date.now();
+  const poll = async () => {
+    try { const s = await (await fetch('/api/state', { cache: 'no-store' })).json(); if (s.version === j.version) { location.reload(); return; } } catch (_) { }
+    if (Date.now() - t0 < 90000) setTimeout(poll, 2000); else $('#ghStatus').textContent = 'Spectra non risponde ancora: ricarica la pagina tra poco.';
+  };
+  setTimeout(poll, 3000);
+};
+
 /* ---------------- ritorno alla versione precedente ---------------- */
 async function loadPrev() {
   let r; try { r = await api('GET', '/api/update/previous'); } catch { return; }

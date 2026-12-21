@@ -472,7 +472,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             pass
         prev = os.path.join(home, "spectra.prev")   # copia della versione attuale, per tornare indietro
         shutil.rmtree(prev, ignore_errors=True)
-        shutil.copytree(ROOT, prev, ignore=shutil.ignore_patterns("data", "venv", "__pycache__", "*.pyc"))
+        shutil.copytree(ROOT, prev, ignore=shutil.ignore_patterns("data", "venv", ".git", "__pycache__", "*.pyc"))
         before = _sys_hash()
         env = {**os.environ, "HOME": home, "SPECTRA_FILES_ONLY": "1"}
         r = subprocess.run(["bash", path], cwd=home, env=env, capture_output=True, text=True, timeout=180)
@@ -514,7 +514,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
         except OSError:
             return None
 
-    KEEP = {"data", "venv"}     # restano sempre: dati, ambiente Python
+    KEEP = {"data", "venv", ".git"}     # restano sempre: dati, ambiente Python, collegamento a GitHub
 
     def _rollback():
         """Scambia la versione attuale con quella conservata in ~/spectra.prev (i dati restano)."""
@@ -522,7 +522,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
         prev = _prev_dir()
         swap = os.path.join(os.path.dirname(ROOT), "spectra.swap")
         shutil.rmtree(swap, ignore_errors=True)
-        shutil.copytree(ROOT, swap, ignore=shutil.ignore_patterns("data", "venv", "__pycache__", "*.pyc"))
+        shutil.copytree(ROOT, swap, ignore=shutil.ignore_patterns("data", "venv", ".git", "__pycache__", "*.pyc"))
         for name in os.listdir(ROOT):
             if name in KEEP:
                 continue
@@ -559,6 +559,97 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             return bad(f"Ripristino non riuscito: {e}. Da SSH: cp -a ~/spectra.prev/. ~/spectra/")
         restart_soon(f"Tornato alla versione {ver}: riavvio in corso…", delay=1.5)
         return web.json_response({"ok": True, "version": ver, "previous": __version__})
+
+    # --- aggiornamento da GitHub ------------------------------------------------
+    REPO = os.environ.get("SPECTRA_REPO", "https://github.com/iw0fzp/Spectra.git")
+    SYS_FILES = ("install.sh", "requirements.txt", "system/spectra-net", "system/spectra-wifi-auto")
+    gh_lock = threading.Lock()
+
+    def _git(*args, timeout=60, check=True):
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
+        r = subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True, timeout=timeout, env=env)
+        if check and r.returncode != 0:
+            raise RuntimeError((r.stderr or r.stdout or "git: errore").strip().splitlines()[-1][:300])
+        return r.stdout
+
+    def _gh_fetch():
+        """Collega la cartella al repository (la prima volta) e scarica l'ultima versione, senza applicarla."""
+        import shutil
+        if not shutil.which("git"):
+            raise RuntimeError("git non è installato: da SSH  sudo apt install -y git")
+        if not os.path.isdir(os.path.join(ROOT, ".git")):
+            _git("init", "-q", "-b", "main")
+        remotes = _git("remote").split()
+        if "origin" not in remotes:
+            _git("remote", "add", "origin", REPO)
+        elif _git("remote", "get-url", "origin").strip() != REPO:
+            _git("remote", "set-url", "origin", REPO)
+        _git("fetch", "-q", "origin", "main", timeout=120)
+        ref = "origin/main"
+        remote_commit = _git("rev-parse", ref).strip()
+        m = re.search(r'__version__ = "([^"]+)"', _git("show", f"{ref}:rtlrx/__init__.py"))
+        remote_ver = m.group(1) if m else "?"
+        head = _git("rev-parse", "-q", "--verify", "HEAD", check=False).strip()
+        commits = []
+        if head and head != remote_commit:
+            out = _git("log", "--format=%h\t%cs\t%s", f"HEAD..{ref}", "-n", "30", check=False)
+            commits = [dict(zip(("id", "date", "msg"), ln.split("\t", 2))) for ln in out.splitlines() if ln]
+        elif not head:
+            out = _git("log", "--format=%h\t%cs\t%s", ref, "-n", "5")
+            commits = [dict(zip(("id", "date", "msg"), ln.split("\t", 2))) for ln in out.splitlines() if ln]
+        # file di sistema: si confrontano quelli su disco con quelli su GitHub (vale anche al primo collegamento)
+        sys_changed = []
+        for rel in SYS_FILES:
+            try:
+                with open(os.path.join(ROOT, rel), "rb") as f:
+                    here = f.read()
+            except OSError:
+                here = None
+            r = subprocess.run(["git", "-C", ROOT, "show", f"{ref}:{rel}"], capture_output=True, timeout=30)
+            there = r.stdout if r.returncode == 0 else None
+            if here != there:
+                sys_changed.append(rel)
+        differs = bool(_git("diff", "--name-only", ref, "--", ".", check=False).strip()) if head else True
+        return {"repo": REPO.removesuffix(".git"), "current": __version__, "remote": remote_ver,
+                "commit": remote_commit[:7], "linked": bool(head), "commits": commits,
+                "up_to_date": bool(head) and head == remote_commit and not differs,
+                "system_changed": sys_changed}
+
+    def _gh_apply():
+        import shutil
+        with gh_lock:
+            info = _gh_fetch()
+            prev = _prev_dir()
+            shutil.rmtree(prev, ignore_errors=True)
+            shutil.copytree(ROOT, prev, ignore=shutil.ignore_patterns("data", "venv", ".git", "__pycache__", "*.pyc"))
+            _git("reset", "-q", "--hard", "origin/main")
+            pip = os.path.join(ROOT, "venv", "bin", "pip")
+            if "requirements.txt" in info["system_changed"] and os.path.exists(pip):
+                subprocess.run([pip, "install", "-q", "-r", os.path.join(ROOT, "requirements.txt")],
+                               capture_output=True, timeout=600)
+            return info
+
+    @routes.get("/api/update/github")
+    async def update_github_check(request):
+        if os.path.basename(ROOT) != "spectra":
+            return bad("Installazione in una cartella non standard: aggiorna da SSH.")
+        try:
+            info = await asyncio.get_running_loop().run_in_executor(None, _gh_fetch)
+        except (OSError, subprocess.SubprocessError, RuntimeError) as e:
+            return bad(f"GitHub non raggiungibile: {e}")
+        return web.json_response(info)
+
+    @routes.post("/api/update/github")
+    async def update_github(request):
+        if os.path.basename(ROOT) != "spectra":
+            return bad("Installazione in una cartella non standard: aggiorna da SSH.")
+        try:
+            info = await asyncio.get_running_loop().run_in_executor(None, _gh_apply)
+        except (OSError, subprocess.SubprocessError, RuntimeError) as e:
+            return bad(f"Aggiornamento da GitHub non riuscito: {e}")
+        restart_soon(f"Spectra aggiornato da GitHub alla versione {info['remote']}: riavvio in corso…", delay=1.5)
+        return web.json_response({"ok": True, "version": info["remote"], "previous": __version__,
+                                  "system_changed": info["system_changed"]})
 
     @routes.post("/api/system/restart")
     async def system_restart(request):
