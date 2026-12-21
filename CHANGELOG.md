@@ -2,6 +2,10 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Manuale (v7.16): nuovo file MANUALE.md con la guida completa, scheda per scheda: installazione, primo avvio,
+Ascolto, Scanner, Registro, Memorie, le funzioni di Altro, Impostazioni, hotspot, chiavetta dati e backup,
+aggiornamenti, messa a punto, problemi frequenti e comandi da SSH.
+
 Posizioni d'esempio su Roma (v7.15): i pacchetti APRS del simulatore, il centro predefinito della mappa (finché
 non si imposta la posizione della stazione) e gli esempi nei campi latitudine/longitudine.
 

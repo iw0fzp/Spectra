@@ -1,7 +1,7 @@
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.15, creato da IW0FZP.
+tablet o telefono). Versione 7.16, creato da IW0FZP.
 
 ## Cosa fa
 
@@ -37,6 +37,7 @@ La prima installazione compila dsd-fme, digiham, acarsdec, welle-cli, readsb e r
 1 GB servono circa un'ora e mezza. Poi si apre https://spectra.local (oppure http://spectra.local:8080).
 Per aggiornare: Impostazioni → Aggiorna Spectra → **Aggiorna da GitHub** (oppure da SSH
 `cd ~/spectra && git pull && sudo systemctl restart spectra`). Le novità di ogni versione sono in [CHANGELOG.md](CHANGELOG.md).
+La guida completa, scheda per scheda, è nel [Manuale](MANUALE.md).
 
 ## Connessione sicura
 
