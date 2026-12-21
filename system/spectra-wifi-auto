@@ -1,0 +1,16 @@
+#!/bin/bash
+# All'accensione: se entro 40 secondi il Wi-Fi non si collega a una rete conosciuta (casa),
+# accende l'hotspot Spectra. La scelta si rifà a ogni avvio.
+CON=spectra-hotspot
+nmcli -t -f NAME connection show | grep -qx "$CON" || exit 0
+for i in $(seq 1 40); do
+  STATE=$(nmcli -t -f GENERAL.STATE device show wlan0 2>/dev/null | cut -d: -f2)
+  ACTIVE=$(nmcli -t -f GENERAL.CONNECTION device show wlan0 2>/dev/null | cut -d: -f2-)
+  if [[ "$STATE" == 100* && -n "$ACTIVE" && "$ACTIVE" != "$CON" ]]; then
+    echo "Wi-Fi collegato a \"$ACTIVE\": hotspot non necessario"
+    exit 0
+  fi
+  sleep 1
+done
+echo "Nessuna rete Wi-Fi conosciuta: avvio dell'hotspot Spectra"
+nmcli connection up "$CON"

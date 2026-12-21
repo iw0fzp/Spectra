@@ -1,0 +1,7 @@
+# dati locali, mai nel repository
+data/
+venv/
+__pycache__/
+*.pyc
+*.log
+.DS_Store

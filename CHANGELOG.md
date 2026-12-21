@@ -1,0 +1,106 @@
+# Novità delle versioni
+
+Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Pronto per GitHub (v7.12): licenza GPL-3.0, README riscritto come pagina d'ingresso, novità spostate in questo
+file, .gitignore (data/ e venv/ non vanno mai nel repository). La password predefinita dell'hotspot, se lasciata
+vuota durante l'installazione, ora è casuale invece di essere uguale per tutti.
+
+Polarità automatica per digiham (v7.11): dsd-fme riconosce da solo il segnale invertito, digiham no (con la
+polarità sbagliata vede solo falsi sincronismi «data» e nessun TG/ID). Ora girano due catene, diritta e invertita,
+e vince la prima che decodifica TG o ID (protetti da CRC); la scheda Decoder scrive «# digiham: polarità ...».
+
+Correzione v7.10: su Trixie digiham si compila in C++17 (le intestazioni ICU 76 non accettano il C++11) e un
+errore di compilazione ora ferma la parte digiham invece di proseguire.
+
+digiham, secondo decoder DMR (v7.9): Impostazioni → Decoder DMR, scelta tra dsd-fme e digiham (la catena di
+OpenWebRX: rrc_filter | gfsk_demodulator | dmr_decoder | mbe_synthesizer | digitalvoice_filter, voce AMBE con
+codecserver e il modulo softmbe, servizio spectra-codecserver). Con digiham si decodificano DMR e DMR diretto;
+AUTO e gli altri modi restano a dsd-fme. Vale anche per la conferma digitale dello scanner: il sincronismo è quello
+di dmr_decoder (tolleranza 3 bit su 48). Se digiham manca o non parte si usa dsd-fme. Si installa con
+`sudo ./install.sh` (compilazione di 20-30 minuti; si salta con --no-digiham).
+
+Novità della v6.0: Registro raggruppato per frequenza (spunta «Raggruppa per frequenza», ricordata dal browser):
+una riga per frequenza con numero di passaggi, primo e ultimo, durata dell'ultimo e totale, SNR massimo e chi/TG
+sentiti; etichetta «di nuovo» (o «nuovo») per 10 minuti dall'ultimo passaggio, riga evidenziata quando torna;
+«×N ▾» apre i singoli passaggi.
+
+Precisione prima della velocità (v7.7): misura in scansione su 96 ms (12 pezzi da 8 ms) invece di 48, stima del
+livello più stabile (meno falsi segnali e meno segnali deboli persi); conferma digitale fino a 8 s.
+
+Conferma con la decodifica (v7.6): nei banchi con un modo digitale (DMR, NXDN, D-STAR...) e, con la spunta
+«Solo digitali confermati», nei banchi AUTO, un segnale entra nel registro e tiene fermo lo scanner solo se dsd-fme
+ne trova il sincronismo entro 5 s (confirm_s); altrimenti è un fantasma (immagine, trabocco, spuria) e si salta per
+3 minuti (ghost_skip_s). Una frequenza confermata vale 10 minuti senza nuova verifica. Vicini cercati per frequenza
+(banchi sovrapposti a griglie diverse). Registrazione IQ: durate da 3 e 5 s per mandare lo spettro da analizzare.
+
+Canali esclusi e bordi dei banchi (v7.5): le frequenze escluse e quelle memorizzate saltate restano nella misura
+come canali "muti" (misurati ma mai registrati né ascoltati), e si aggiunge un canale di guardia oltre ciascun
+estremo dei banchi. Così i canali a ±12,5 kHz da una portante forte esclusa (o appena fuori dal banco) vengono
+riconosciuti come suo trabocco. Prima, togliendo la portante dalla misura, lo scanner si fermava proprio accanto.
+
+Filtro di canale per il digitale (v7.4): in ascolto, per i canali fino a 16 kHz (non AM), un secondo filtro
+stretto e ripido a 48 kHz (127 coefficienti, ±42% della larghezza del canale: ±5,25 kHz a 12,5 kHz). Prova con un
+DMR sul canale accanto (12,5 kHz): simboli sbagliati con il vicino +10 dB dal 3,8% allo 0,07%, con +20 dB dal 19%
+allo 0,06%. Parametri di dsd-fme controllati sul suo sorgente: ingresso TCP mono 16 bit a 48 kHz, -fs per il DMR
+(BS e MS simplex), -ft in AUTO (DMR, P25), -fa come seconda prova.
+
+Verifica dei segnali (v7.3): ogni canale sopra soglia viene rimisurato con la chiavetta sintonizzata altrove
+(centro spostato del 22-30% della banda di scansione) e conta solo se resta sopra soglia (con 3 dB di margine).
+Le immagini speculari dei segnali forti, le spurie del quarzo e l'intermodulazione cambiano posto o spariscono:
+niente più portanti inesistenti né lo stesso audio su due frequenze. Esito tenuto 5 s. Prova con un'immagine a
+-16 dB: senza verifica una portante fantasma a 430.5125, con la verifica nessuna.
+
+Digitale in scansione (v7.1-7.2):
+- dsd-fme riparte da zero a ogni frequenza (nella v7.1 restava acceso, ma nei suoi buffer restava audio della
+  frequenza precedente: tolto nella v7.2). L'audio dei primi istanti, mentre dsd-fme si avvia e si collega
+  (circa un secondo), viene conservato (fino a 4 s) e passato tutto insieme appena si collega: l'inizio delle
+  chiamate non va perso;
+- l'ascolto non viene interrotto finché il decoder ha un sincronismo recente o una chiamata in corso, anche se
+  il livello scende sotto soglia;
+- misura in scansione su 48 ms divisa in 6 pezzi da 8 ms, con il pezzo più forte meno 2 dB (DMR in diretta);
+- AFC pesato sulla potenza e limitato a ±35% della larghezza del canale.
+
+ADS-B (v7.0, Altro → ADS-B): aerei a 1090 MHz con readsb (compilato da install.sh in /usr/local/bin, avviato
+senza porte di rete, aircraft.json scritto in /dev/shm). Tabella con volo, codice ICAO (link ad ADS-B Exchange),
+quota, velocità, rotta, distanza e direzione, squawk (7500/7600/7700 evidenziati), segnale; mappa OpenStreetMap
+(Leaflet da cdnjs, serve Internet sul dispositivo) con scie e cerchi a 50/100/200 km. Usa la chiavetta in esclusiva.
+
+Satelliti, dati (v6.8): elenco curato del progetto Ferrite (data.ferritefw.dev/satellites/sats.json, licenza
+CC BY-SA 4.0, ricavato da CelesTrak e SatNOGS DB): solo satelliti vivi con transponder FM e APRS, discesa e salita
+nelle bande radioamatoriali, toni CTCSS e di attivazione. CelesTrak e SatNOGS restano come riserva.
+
+Satelliti (v6.6-6.7, Altro → Satelliti; frequenza predefinita: la prima FM/APRS nelle bande radioamatoriali): previsione dei passaggi (SGP4, elementi orbitali del gruppo «amateur» di
+CelesTrak aggiornati ogni giorno, frequenze da SatNOGS), elenco dei prossimi passaggi dei preferiti con inizio,
+durata, elevazione massima e direzione, traiettoria sul cielo, ascolto con correzione Doppler continua e ascolto
+automatico dei passaggi (al termine torna alla scansione). Posizione della stazione: quella delle radiosonde.
+Libreria sgp4 installata nell'ambiente di Spectra dallo script di aggiornamento (serve Internet).
+
+DAB semplificato (v6.5): solo «Cerca stazioni» e «Ferma DAB»; un unico elenco alfabetico di tutte le stazioni
+di tutti i multiplex trovati, con ▶ per ascoltare. Tolti il menu dei canali e «Sintonizza». Multiplex e console
+di welle-cli sono in «Dettagli tecnici». L'S-meter durante il DAB mostra l'SNR misurato da welle-cli.
+
+Memorie escluse dalla scansione (v6.4): nella tabella delle memorie la colonna «Scansione» ha un pulsante
+✓ Inclusa / ⊘ Esclusa; la scansione delle memorie salta le escluse (anche se cambiate mentre gira), che restano
+richiamabili con ▶.
+
+AM aeronautica (v6.3): secondo filtro di canale stretto e ripido a 48 kHz (255 coefficienti, circa ±3,5 kHz
+per i canali a 8,33), audio 300-2800 Hz, controllo automatico del volume (guadagno da 1x a 4x, sale in fretta e
+scende piano) e limitatore morbido. Con un vicino a 8,33 kHz più forte di 30 dB il vecchio audio era coperto,
+il nuovo resta pulito; con modulazione al 30% il volume sale di circa 8 dB.
+
+Escludi le frequenze memorizzate (v6.2, scheda Scanner): con la spunta la scansione salta i canali dei
+banchi che coincidono (entro 500 Hz) con una memoria; le memorie prioritarie restano controllate a parte.
+
+Canali vicini (v6.1): tra canali adiacenti vale il più forte; il più debole conta solo se è
+chiaramente un segnale a sé (sopra soglia anche nella metà lontana dal vicino e separato da lui da una
+"valle" di almeno 6 dB). Lo scanner sceglie di nuovo sempre il segnale più forte (l'alternanza a turno della
+v5.9 è stata tolta).
+
+Novità della v5.8:
+- memorie prioritarie (⚑, fino a 5): durante la scansione Spectra le controlla ogni 2 s (regolabile) e, se una si
+  attiva, ci salta sopra anche mentre ascolta un altro segnale; il controllo avviene nelle pause del segnale
+  ascoltato (opzione per farlo sempre, con un breve buco nell'audio). Nel registro il banco è «⚑ nome»;
+- avviso di alimentazione insufficiente e temperatura alta (testata e Impostazioni → Raspberry, elenco avvisi);
+- «Torna alla versione precedente» in Impostazioni → Aggiorna Spectra: scambia i file con ~/spectra.prev
+  (dati e ambiente Python restano) e riavvia.

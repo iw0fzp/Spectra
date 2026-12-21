@@ -1,0 +1,217 @@
+"""Elaborazione del segnale: filtri, mixer, demodulatore FM, stima di potenza."""
+import numpy as np
+
+
+def lowpass(cutoff_hz, fs, ntaps):
+    """FIR passa-basso a finestra (sinc * Hamming), guadagno unitario in continua."""
+    n = np.arange(ntaps) - (ntaps - 1) / 2.0
+    h = np.sinc(2.0 * cutoff_hz / fs * n) * np.hamming(ntaps)
+    return (h / np.sum(h)).astype(np.float32)
+
+
+def highpass(cutoff_hz, fs, ntaps):
+    """FIR passa-alto per inversione spettrale (ntaps dispari)."""
+    h = -lowpass(cutoff_hz, fs, ntaps)
+    h[(ntaps - 1) // 2] += 1.0
+    return h.astype(np.float32)
+
+
+def audio_taps(fs=48000, tau=530e-6):
+    """Passa-basso 3.4 kHz + de-enfasi NFM, normalizzato a 1 kHz."""
+    lp = lowpass(3400, fs, 63)
+    a = 1.0 - np.exp(-1.0 / (fs * tau))
+    k = int(np.ceil(np.log(0.01) / np.log(1.0 - a)))
+    de = a * (1.0 - a) ** np.arange(k)
+    h = np.convolve(lp, de)
+    n = np.arange(len(h))
+    g = abs(np.sum(h * np.exp(-2j * np.pi * 1000.0 * n / fs)))
+    return (h / g).astype(np.float32)
+
+
+class DecimatingFIR:
+    """FIR con stato e decimazione, accetta blocchi di lunghezza qualsiasi."""
+
+    def __init__(self, taps, decim, dtype):
+        self.taps = taps
+        self.D = int(decim)
+        self.state = np.zeros(len(taps) - 1, dtype=dtype)
+        self.phase = 0
+
+    def process(self, x):
+        buf = np.concatenate((self.state, x))
+        y = np.convolve(buf, self.taps, mode="valid")
+        out = y[self.phase::self.D]
+        self.phase = (self.phase - len(y)) % self.D
+        self.state = buf[-(len(self.taps) - 1):]
+        return out
+
+
+class Mixer:
+    """Traslazione in frequenza con fase continua tra i blocchi."""
+
+    def __init__(self, shift_hz, fs):
+        self.fs = fs
+        self.w = 2.0 * np.pi * shift_hz / fs
+        self.ph = 0.0
+
+    def set_shift(self, shift_hz):
+        """Cambia la traslazione senza salti di fase (serve all'AFC)."""
+        self.w = 2.0 * np.pi * shift_hz / self.fs
+
+    def process(self, x):
+        ph = self.ph + self.w * np.arange(len(x))
+        self.ph = (self.ph + self.w * len(x)) % (2.0 * np.pi)
+        return x * np.exp(1j * ph).astype(np.complex64)
+
+
+class FMDemod:
+    """Discriminatore di fase (radianti per campione)."""
+
+    def __init__(self):
+        self.last = np.complex64(1.0)
+
+    def process(self, x):
+        xx = np.concatenate(([self.last], x))
+        self.last = x[-1]
+        return np.angle(xx[1:] * np.conj(xx[:-1])).astype(np.float32)
+
+
+_windows = {}
+
+
+def psd(x, nfft):
+    """Densità spettrale media (Welch senza sovrapposizione), lineare, centrata."""
+    nseg = len(x) // nfft
+    if nseg < 1:
+        raise ValueError("blocco troppo corto")
+    w = _windows.get(nfft)
+    if w is None:
+        w = np.hanning(nfft).astype(np.float32)
+        _windows[nfft] = w
+    seg = x[: nseg * nfft].reshape(nseg, nfft) * w
+    X = np.fft.fftshift(np.fft.fft(seg, axis=1), axes=1)
+    return np.mean(X.real ** 2 + X.imag ** 2, axis=0)
+
+
+def psd_segments(x, nfft, nseg):
+    """Densità spettrale di nseg pezzi consecutivi del blocco (ognuno mediato al suo interno):
+    serve a vedere i segnali a burst che la media su tutto il blocco attenua."""
+    per = len(x) // nfft // nseg
+    if per < 1:
+        raise ValueError("blocco troppo corto")
+    w = _windows.get(nfft)
+    if w is None:
+        w = np.hanning(nfft).astype(np.float32)
+        _windows[nfft] = w
+    seg = x[: nseg * per * nfft].reshape(nseg * per, nfft) * w
+    X = np.fft.fftshift(np.fft.fft(seg, axis=1), axes=1)
+    P = (X.real ** 2 + X.imag ** 2).reshape(nseg, per, nfft)
+    return P.mean(axis=1)
+
+
+def noise_floor(p, keep=0.8):
+    """Rumore di fondo = mediana dei bin centrali (esclude i bordi del filtro)."""
+    n = len(p)
+    m = int(n * (1 - keep) / 2)
+    return float(np.median(p[m:n - m])) + 1e-20
+
+
+def channels_snr(p, fs, offsets_hz, bw_hz, floor, peak=None):
+    """SNR (dB) di più canali: potenza media nell'80% della banda / rumore di fondo.
+    Per i canali con peak=True (AM) si usa il bin più forte: nell'AM la potenza sta quasi tutta
+    nella portante, e la media sul canale la diluirebbe nel rumore (8-14 dB di sensibilità persa)."""
+    nfft = len(p)
+    cs = np.concatenate(([0.0], np.cumsum(p)))
+    offsets = np.asarray(offsets_hz, dtype=np.float64)
+    bw = np.broadcast_to(np.asarray(bw_hz, dtype=np.float64), offsets.shape)
+    kc = nfft / 2.0 + offsets / fs * nfft
+    half = np.maximum(1.0, 0.4 * bw / fs * nfft)
+    lo = np.clip(np.round(kc - half).astype(int), 0, nfft - 1)
+    hi = np.clip(np.round(kc + half).astype(int) + 1, lo + 1, nfft)
+    mean = (cs[hi] - cs[lo]) / (hi - lo)
+    if peak is not None and np.any(peak):
+        pk = np.asarray(peak, dtype=bool)
+        pk = np.broadcast_to(pk, mean.shape) if pk.ndim == 0 else pk
+        mean = mean.copy()
+        for w in np.unique((hi - lo)[pk]):
+            sel = pk & ((hi - lo) == w)
+            if w <= 1:
+                mean[sel] = p[lo[sel]]
+                continue
+            mx = np.lib.stride_tricks.sliding_window_view(p, int(w)).max(axis=1)
+            mean[sel] = mx[np.minimum(lo[sel], len(mx) - 1)]
+    return 10.0 * np.log10(mean / floor + 1e-20)
+
+
+def half_snr(p, fs, offset_hz, bw_hz, floor, side):
+    """SNR (dB) della sola metà del canale dal lato indicato (side < 0: metà bassa, > 0: metà alta).
+    Serve a distinguere un segnale vero dal "trabocco" di un vicino forte: il trabocco cala in fretta
+    allontanandosi dal vicino, quindi nella metà lontana resta solo rumore."""
+    nfft = len(p)
+    kc = nfft / 2.0 + offset_hz / fs * nfft
+    w = max(1.0, 0.4 * bw_hz / fs * nfft)
+    lo, hi = (kc - w, kc) if side < 0 else (kc, kc + w)
+    lo = int(np.clip(round(lo), 0, nfft - 1))
+    hi = int(np.clip(round(hi) + 1, lo + 1, nfft))
+    return float(10.0 * np.log10(np.mean(p[lo:hi]) / floor + 1e-20))
+
+
+def valley_snr(p, fs, off_a, off_b, floor):
+    """SNR (dB) più basso nel tratto centrale tra due canali. Due segnali distinti lasciano una "valle"
+    fra loro; un segnale solo, che trabocca nel canale accanto, scende invece senza risalire."""
+    nfft = len(p)
+    ka = nfft / 2.0 + off_a / fs * nfft
+    kb = nfft / 2.0 + off_b / fs * nfft
+    lo, hi = sorted((ka, kb))
+    third = (hi - lo) / 3.0
+    a, b = int(round(lo + third)), int(round(hi - third)) + 1
+    a = int(np.clip(a, 0, nfft - 1))
+    b = int(np.clip(max(b, a + 1), a + 1, nfft))
+    return float(10.0 * np.log10(np.min(p[a:b]) / floor + 1e-20))
+
+
+def channel_dbfs(p, fs, offset_hz, bw_hz):
+    """Potenza del canale in dBFS (0 dBFS = sinusoide a piena scala), dalla PSD di psd().
+    Somma i bin nella banda del canale e toglie il guadagno della finestra di Hann (Parseval)."""
+    nfft = len(p)
+    w = _windows.get(nfft)
+    if w is None:
+        w = np.hanning(nfft).astype(np.float32)
+        _windows[nfft] = w
+    kc = nfft / 2.0 + offset_hz / fs * nfft
+    half = max(1.0, 0.5 * bw_hz / fs * nfft)
+    lo = int(np.clip(round(kc - half), 0, nfft - 1))
+    hi = int(np.clip(round(kc + half) + 1, lo + 1, nfft))
+    pw = float(np.sum(p[lo:hi])) / (nfft * float(np.sum(w.astype(np.float64) ** 2)))
+    return 10.0 * np.log10(pw + 1e-20)
+
+
+def s_unit(dbm):
+    """S-meter IARU sopra i 30 MHz: S9 = -93 dBm, 6 dB per unità S."""
+    if dbm is None:
+        return None
+    if dbm >= -93.0:
+        over = int(round((dbm + 93.0) / 10.0)) * 10
+        return "S9" if over <= 0 else f"S9+{over}"
+    return f"S{max(0, min(9, int(round(9 + (dbm + 93.0) / 6.0))))}"
+
+
+def to_dsd_pcm(demod):
+    """Scala del discriminatore come rtl_fm (pi -> 2^14), int16 LE a 48 kHz."""
+    return np.clip(demod * (16384.0 / np.pi), -32767, 32767).astype("<i2").tobytes()
+
+
+def spectrum_db(p, points=256):
+    """Riduce lo spettro a `points` valori in dB per il grafico."""
+    n = len(p) - len(p) % points
+    q = p[:n].reshape(points, -1).mean(axis=1)
+    return np.round(10.0 * np.log10(q + 1e-20), 1)
+
+
+def patch_dc(p, half=2):
+    """Sostituisce i bin centrali (picco DC della chiavetta) con il livello dei vicini."""
+    k = len(p) // 2
+    ref = np.concatenate((p[k - 12:k - half - 1], p[k + half + 2:k + 13]))
+    p = p.copy()
+    p[k - half:k + half + 1] = np.median(ref)
+    return p

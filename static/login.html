@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spectra · accesso</title>
+<link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="#171b1e">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  body { display: flex; min-height: 100vh; align-items: center; justify-content: center; padding: 16px; }
+  .login { width: 100%; max-width: 340px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 24px 22px; }
+  .login .brand { justify-content: center; margin-bottom: 6px; }
+  .login .by { text-align: center; color: var(--muted); font-size: 12px; margin: 0 0 20px; }
+  .login input[type=password] { width: 100%; margin: 6px 0 12px; font-size: 17px; padding: 10px 12px; }
+  .login button { width: 100%; padding: 10px; font-size: 16px; margin-top: 14px; }
+  .login .err { color: var(--red); min-height: 1.3em; margin: 10px 0 0; text-align: center; }
+</style>
+</head>
+<body>
+<form class="login" id="f">
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span></div>
+  <p class="by">creato da IW0FZP</p>
+  <label for="pw">Password</label>
+  <input id="pw" type="password" autocomplete="current-password" autofocus required>
+  <label class="check"><input id="rem" type="checkbox" checked> Ricorda questo dispositivo per 90 giorni</label>
+  <button type="submit" class="primary">Entra</button>
+  <p class="err" id="err"></p>
+</form>
+<script>
+document.getElementById('f').onsubmit = async e => {
+  e.preventDefault();
+  const err = document.getElementById('err'); err.textContent = '';
+  try {
+    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: document.getElementById('pw').value, remember: document.getElementById('rem').checked }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) { location.replace('/'); return; }
+    err.textContent = j.error || ('Errore ' + r.status);
+    document.getElementById('pw').select();
+  } catch (_) { err.textContent = 'Spectra non risponde'; }
+};
+</script>
+</body>
+</html>

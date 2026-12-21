@@ -1,0 +1,1655 @@
+"""Motore del ricevitore: un thread possiede la chiavetta e alterna
+ascolto manuale, scansione dei banchi e ascolto in "hold" sui segnali trovati."""
+import bisect
+import itertools
+import json
+import logging
+import os
+import queue
+import threading
+import time
+
+import numpy as np
+
+from . import dsp
+from .acars import AcarsRunner
+from .adsb import AdsbRunner
+from .dab import CHANNELS as DAB_CHANNELS, DabRunner
+from .decoder import Decoder
+
+log = logging.getLogger("rtlrx.engine")
+
+LISTEN_FS = 240_000
+LISTEN_BLOCK = 30_720       # 128 ms
+CHAN_FS = LISTEN_FS // 5    # 48 kS/s dopo il filtro di canale
+ASYNC_BYTES = 16_384        # lettura continua in ascolto: 8192 campioni (34 ms) per blocco
+LISTEN_NFFT = 1024
+SCAN_BLOCK = 196_608        # 96 ms a 2.048 MS/s: tre volte la pausa di 32,5 ms tra due burst DMR, e il doppio
+SCAN_SEGS = 12              # della media di prima (stima del livello più stabile); 12 pezzi da 8 ms
+SCAN_SETTLE = 16_384        # campioni scartati dopo ogni cambio di frequenza
+SCAN_NFFT = 2048            # 1 kHz per bin
+ANALOG = ("FM", "AM", "APRS")   # APRS: audio FM, i pacchetti li decodifica Dire Wolf
+DIGITAL = {"DMR", "DMRDM", "DSTAR", "YSF", "M17", "NXDN48", "NXDN96", "DPMR"}
+AUTO_WAIT_S = 6.5   # in AUTO: secondi di segnale senza sincronismo digitale prima di segnare "FM o non riconosciuto"
+
+
+class Channel:
+    __slots__ = ("freq", "bw", "bank", "mute")
+
+    def __init__(self, freq, bw, bank, mute=False):
+        self.freq, self.bw, self.bank = freq, bw, bank
+        self.mute = mute        # escluso o memorizzato: si misura (per i vicini) ma non si registra né si ascolta
+
+
+def exact_step(step_khz):
+    """Il passo aeronautico "8,33 kHz" è in realtà 25/3 kHz (8,3333...). Scritto come 8,33 i canali
+    si sposterebbero di 3,3 Hz a ogni passo: dopo 2000 canali sarebbero fuori di quasi 7 kHz."""
+    return 25.0 / 3.0 if 8.3 <= step_khz <= 8.34 else step_khz
+
+
+def bank_channels(bank):
+    out = {}
+    bw = bank["bw_khz"] * 1000
+    if bank.get("start_mhz") and bank.get("end_mhz"):
+        f0 = bank["start_mhz"] * 1e6
+        step = exact_step(bank["step_khz"]) * 1000
+        n = int(round((bank["end_mhz"] * 1e6 - f0) / step))
+        for k in range(n + 1):
+            f = int(round(f0 + k * step))
+            out[f] = Channel(f, bw, bank)
+    for fm in bank.get("freqs", []):
+        f = int(round(fm * 1e6))
+        out[f] = Channel(f, bw, bank)
+    return list(out.values())
+
+
+def build_windows(channels, fs):
+    """Raggruppa i canali in finestre sintonizzabili. Il centro della finestra viene
+    spostato di pochi kHz perché il picco DC cada tra due canali e non su uno di essi."""
+    usable = fs * 0.375 - 10_000
+    dc_guard = 2_500
+    chans = sorted(channels, key=lambda c: c.freq)
+    windows, i, n = [], 0, len(chans)
+    while i < n:
+        f0 = chans[i].freq
+        best = None
+        for shift in range(0, -12_501, -500):
+            wc = f0 + usable + shift
+            j, near = i, float("inf")
+            while j < n and chans[j].freq <= wc + usable:
+                near = min(near, abs(chans[j].freq - wc))
+                j += 1
+            if best is None or near > best[2]:
+                best = (wc, j, near)
+            if near >= dc_guard:
+                break
+        wc, j, _ = best
+        inside = chans[i:j]
+        i = j
+        offs = np.array([c.freq - wc for c in inside], dtype=np.float64)
+        bws = np.array([c.bw for c in inside], dtype=np.float64)
+        windows.append((int(wc), inside, offs, bws))
+    return windows
+
+
+class ListenChain:
+    def use_am(self):
+        """Catena AM (anche quando l'AM è fissato a mano su un canale in AUTO): un secondo filtro di
+        canale stretto e ripido a 48 kHz (il primo, a 240 kHz, lascia passare troppo dei canali a
+        8,33 kHz accanto), banda audio della fonia aeronautica 300-2800 Hz e controllo del volume."""
+        cut = float(np.clip(self.bw * 0.42, 2800.0, 4500.0))
+        self.am_ch = dsp.DecimatingFIR(dsp.lowpass(cut, 48_000, 255), 1, np.complex64)
+        self.aud = dsp.DecimatingFIR(dsp.lowpass(2800, 48_000, 101), 3, np.float32)
+        self.am_dc = None
+        self.am_rms = None
+
+    def __init__(self, freq, mode, bw, offset):
+        self.freq, self.mode, self.bw, self.offset = freq, mode, bw, offset
+        self.lvl = None             # livello del canale in dBFS (S-meter)
+        self.tried_legacy = False   # AUTO: già fatta la seconda prova con -fa
+        self.tried_ft = False       # AUTO: già fatta la prova con -ft partendo da -fa
+        self.mixer = dsp.Mixer(offset, LISTEN_FS)
+        self.chan = dsp.DecimatingFIR(dsp.lowpass(max(bw * 0.5, 3000), LISTEN_FS, 81), 5, np.complex64)
+        # secondo filtro di canale, stretto e ripido, a 48 kHz (canali fino a 16 kHz, non AM). Il primo, a
+        # 240 kHz con 81 coefficienti, lascia entrare il canale accanto: con un DMR vicino 10 dB più forte i
+        # simboli sbagliati erano il 3,8%, con 20 dB il 19% (dsd-fme perde il sincronismo); con questo 0,1%
+        self.ch2 = None
+        if mode != "AM" and bw <= 16_000:
+            self.ch2 = dsp.DecimatingFIR(dsp.lowpass(float(np.clip(bw * 0.42, 2600.0, 7000.0)), 48_000, 127),
+                                         1, np.complex64)
+        self.fm = dsp.FMDemod()
+        self.aud = dsp.DecimatingFIR(dsp.audio_taps(48_000), 3, np.float32)
+        self.hp = dsp.DecimatingFIR(dsp.highpass(300, 16_000, 129), 1, np.float32)
+        self.am_dc = None
+        self.am_gain = None
+        if mode == "AM":
+            self.use_am()
+        self.open_time = 0.0
+        self.eff_mode = mode        # modo effettivo del decoder (può venire dalla memoria)
+        # stima del rumore del canale per lo squelch automatico (in dB rispetto al fondo)
+        self.noise_mu = 0.0
+        self.noise_var = 1.0
+        self.sq = None
+        self.fm_call = None
+        self.afc = 0.0              # correzione AFC in Hz (+ = il segnale arriva più in alto)
+        self.afc_n = 0              # blocchi usati per la stima
+
+    def set_afc(self, hz):
+        self.afc = hz
+        self.mixer.set_shift(self.offset - hz)
+
+
+class Engine(threading.Thread):
+    def __init__(self, config, store, events, sim=False, recorder=None, radioid=None):
+        super().__init__(daemon=True, name="engine")
+        self.cfg = config
+        self.store = store
+        self.ev = events
+        self.sim = sim
+        self.recorder = recorder
+        self.radioid = radioid
+        self._fm_uid = itertools.count(1)
+        self._aliases = {}
+        self._load_aliases()
+        self.cmds = queue.Queue()
+        self.sdr = None
+        self.decoder = Decoder(config, events)
+        self.acars = AcarsRunner(config, store, events)
+        self.adsb = AdsbRunner(config, events)
+        self.dab = DabRunner(config, events)
+        self.sonde = None           # SondeRunner, impostato da app.py (ha bisogno della cartella dati)
+        self.aprs = None            # AprsDecoder (Dire Wolf), impostato da app.py
+        self.prio_next = 0.0        # prossimo controllo delle memorie prioritarie
+        self._verified = {}
+        self.dig_ok = {}            # frequenza -> ultima conferma con sincronismo digitale         # frequenza -> (istante, vera?) della verifica a sintonia spostata
+        if recorder is not None:
+            self.decoder.audio_sink = recorder.write
+        self.state = "idle"
+        self.chain = None
+        self.hold = None
+        self.plan = None
+        self.plan_dirty = True
+        self.win = 0
+        self.sweep = {}
+        self.last_sweep_msg = None
+        self.mscan = None
+        self.sweep_bank = {}
+        self.sweep_count = 0
+        self.temp_skip = {}
+        self.status = {"t": "status", "state": "idle"}
+        self._last_status = 0.0
+        self._last_spec = 0.0
+        self._last_sweep = 0.0
+        self._cur_fs = None
+        self.iq_dir = None          # cartella delle registrazioni IQ (impostata dal server)
+        self.free_mb = None
+        self.want_scan = False      # la scansione deve essere attiva (anche dopo errori)
+        self.afc_ppm = None         # errore residuo della chiavetta stimato dall'AFC (ppm)
+        self._async_thr = None      # lettura continua (asincrona) durante l'ascolto
+        self._aq = None
+        self._abuf = np.empty(0, np.complex64)
+        self.async_drops = 0
+        self._next_retry = 0.0
+        self._retry_quiet = False
+
+    # --- interfaccia verso il server ---------------------------------------
+    def command(self, name, arg=None):
+        self.cmds.put((name, arg))
+
+    def _error(self, msg):
+        log.warning(msg)
+        self.ev.emit({"t": "error", "msg": msg})
+
+    # --- dispositivo ---------------------------------------------------------
+    def _open(self, quiet=False):
+        if self.sdr is not None:
+            return True
+        try:
+            if self.sim:
+                from .sim import SimSDR
+                self.sdr = SimSDR()
+            else:
+                from rtlsdr import RtlSdr
+                self.sdr = RtlSdr(device_index=int(self.cfg.section("device")["index"]))
+            self._cur_fs = None
+            self._applied_ppm = 0
+            self._apply_device()
+            return True
+        except Exception as e:  # noqa: BLE001
+            self.sdr = None
+            if not quiet:
+                self._error(f"Impossibile aprire la chiavetta RTL-SDR: {e}")
+            return False
+
+    def _close(self):
+        self._async_stop()
+        if self.sdr is not None:
+            try:
+                self.sdr.close()
+            except Exception:  # noqa: BLE001
+                pass
+        self.sdr = None
+
+    def _apply_device(self):
+        d = self.cfg.section("device")
+        g = d.get("gain", "auto")
+        # S-meter: serve un guadagno fisso, con il guadagno automatico il livello non è stimabile
+        self._gain_db = None if str(g).lower() == "auto" else float(g)
+        self._lvl_cal = float(d.get("level_cal_db", -50.0))
+        self._lvl_ok = bool(d.get("level_calibrated", False))
+        try:
+            self.sdr.gain = "auto" if str(g).lower() == "auto" else float(g)
+        except Exception as e:  # noqa: BLE001
+            self._error(f"Guadagno non applicabile: {e}")
+        ppm = int(d.get("ppm", 0) or 0)
+        if ppm != getattr(self, "_applied_ppm", 0):
+            try:
+                self.sdr.freq_correction = ppm
+            except Exception:  # noqa: BLE001
+                pass  # librtlsdr rifiuta il valore se è già impostato
+            self._applied_ppm = ppm
+            self.afc_ppm = None     # la stima dell'AFC valeva per la correzione precedente
+
+    def _set_fs(self, fs):
+        if self._cur_fs != fs:
+            self._async_stop()
+            self.sdr.sample_rate = fs
+            self._cur_fs = fs
+
+    # --- lettura continua per l'ascolto ---------------------------------------
+    # Con la lettura "sincrona" (read_samples) la chiavetta perde i campioni che arrivano mentre il
+    # programma elabora il blocco precedente: in FM non si sente quasi, ma i modi digitali perdono il
+    # passo dei simboli e le supertrame vocali DMR (360 ms) si spezzano: voce incomprensibile.
+    # In ascolto si usa quindi la lettura asincrona di librtlsdr (come rtl_fm): un thread riceve i
+    # blocchi senza interruzioni e li accoda; l'elaborazione li prende dalla coda.
+    def _async_start(self):
+        if self._async_thr is not None or self.sdr is None:
+            return
+        q = queue.Queue(maxsize=96)                 # circa 3 s di margine
+        self._aq = q
+        self._abuf = np.empty(0, np.complex64)
+        sdr = self.sdr
+
+        def cb(buf, _ctx):
+            try:
+                q.put_nowait(bytes(buf))
+            except queue.Full:
+                self.async_drops += 1
+
+        def run():
+            try:
+                sdr.read_bytes_async(cb, ASYNC_BYTES)
+            except Exception as e:  # noqa: BLE001
+                log.warning("lettura continua terminata: %s", e)
+            q.put(None)                             # sblocca chi aspetta
+
+        self._async_thr = threading.Thread(target=run, daemon=True, name="rtl-async")
+        self._async_thr.start()
+
+    def _async_stop(self):
+        t = self._async_thr
+        if t is None:
+            return
+        try:
+            self.sdr.cancel_read_async()
+        except Exception:  # noqa: BLE001
+            pass
+        t.join(timeout=3.0)
+        self._async_thr = None
+        self._aq = None
+        self._abuf = np.empty(0, np.complex64)
+
+    def _async_flush(self):
+        """Dopo un cambio di frequenza: scarta i campioni ancora in coda."""
+        q = self._aq
+        if q is None:
+            return
+        try:
+            while True:
+                if q.get_nowait() is None:
+                    q.put(None)
+                    break
+        except queue.Empty:
+            pass
+        self._abuf = np.empty(0, np.complex64)
+
+    def _read_cont(self, n):
+        self._async_start()
+        while len(self._abuf) < n:
+            try:
+                b = self._aq.get(timeout=3.0) if self._aq is not None else None
+            except queue.Empty:
+                b = None
+            if b is None:
+                self._async_stop()
+                self._error("Errore di lettura dalla chiavetta: nessun dato")
+                self._go_idle()
+                self._close()
+                return None
+            u = np.frombuffer(b, dtype=np.uint8).astype(np.float32)
+            x = ((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)) * (1.0 / 127.5)
+            self._abuf = np.concatenate((self._abuf, x.astype(np.complex64)))
+        out, self._abuf = self._abuf[:n], self._abuf[n:]
+        return out
+
+    def _read(self, n):
+        self._async_stop()                          # lettura sincrona: scansione, calibrazione
+        try:
+            return np.asarray(self.sdr.read_samples(n), dtype=np.complex64)
+        except Exception as e:  # noqa: BLE001
+            self._error(f"Errore di lettura dalla chiavetta: {e}")
+            self._go_idle()
+            self._close()
+            return None
+
+    # --- ciclo principale ---------------------------------------------------
+    def run(self):
+        if self.cfg.section("acars").get("autostart"):
+            log.info("ACARS automatico all'avvio attivo")
+            self.command("acars_start")
+        elif self.cfg.section("general").get("autoscan"):
+            log.info("scansione automatica all'avvio attiva")
+            self.want_scan = True
+        while True:
+            try:
+                self._handle_commands()
+                if self.state == "dab":
+                    # S-meter del DAB: l'SNR lo misura welle-cli (la chiavetta è sua), letto ogni 2 s
+                    now = time.time()
+                    if now - getattr(self, "_dab_snr_t", 0.0) >= 2.0:
+                        self._dab_snr_t = now
+                        m = self.dab.mux(timeout=0.5)
+                        v = m.get("demodulator_snr") if m else None
+                        self._dab_snr = float(v) if isinstance(v, (int, float)) else None
+                    snr = getattr(self, "_dab_snr", None)
+                    self._emit_status(snr=snr, open_=snr is not None and snr >= 5.0)
+                    time.sleep(0.3)
+                elif self.state == "adsb":
+                    self.adsb.watchdog()
+                    self._emit_status()
+                    time.sleep(0.3)
+                elif self.state == "acars":
+                    self.acars.watchdog()
+                    self._emit_status()
+                    time.sleep(0.2)
+                elif self.state == "sonde":
+                    self.sonde.watchdog()
+                    self._emit_status()
+                    time.sleep(0.3)
+                elif self.state == "paused":
+                    self._emit_status()
+                    time.sleep(0.1)
+                elif self.state == "idle":
+                    if self.want_scan and time.time() >= self._next_retry:
+                        self._try_resume_scan()
+                    time.sleep(0.1)
+                elif self.state in ("listen", "hold"):
+                    self._listen_step()
+                elif self.state == "memscan":
+                    self._listen_step()
+                    self._memscan_step()
+                elif self.state == "scan":
+                    self._scan_step()
+            except Exception as e:  # noqa: BLE001
+                log.exception("errore nel motore")
+                self._error(f"Errore interno: {e}")
+                try:
+                    self._go_idle()
+                except Exception:  # noqa: BLE001
+                    log.exception("errore nel ritorno a riposo")
+                    self.chain = None
+                    self.hold = None
+                    self.state = "idle"
+                time.sleep(0.5)
+
+    def _try_resume_scan(self):
+        """Avvia o riprende la scansione; se la chiavetta manca riprova ogni 10 s."""
+        self._next_retry = time.time() + 10.0
+        if self._open(quiet=self._retry_quiet):
+            self._retry_quiet = False
+            self._stop_listen()
+            self.plan_dirty = True
+            self.state = "scan"
+            self.ev.emit({"t": "info", "msg": "Scansione avviata automaticamente."})
+        else:
+            if not self._retry_quiet:
+                self._error("Chiavetta non disponibile: nuovo tentativo ogni 10 secondi.")
+            self._retry_quiet = True
+        self._emit_status(force=True)
+
+    def _handle_commands(self):
+        while True:
+            try:
+                name, arg = self.cmds.get_nowait()
+            except queue.Empty:
+                return
+            if name in ("listen", "scan") and self.state == "acars":
+                self._stop_acars()
+            if name in ("listen", "scan", "acars_start", "dab_start", "dab_scan", "sonde_start", "calibrate",
+                        "iq_record", "memscan") and self.state == "adsb":
+                self._stop_adsb()
+            if name in ("listen", "scan", "acars_start", "dab_start", "dab_scan", "calibrate", "iq_record") \
+                    and self.state == "sonde":
+                self._stop_sonde()
+            if name in ("listen", "scan", "acars_start") and self.state == "dab":
+                self._stop_dab()
+            if name == "calibrate":
+                self._calibrate(arg)
+            elif name == "iq_record":
+                self._iq_record(arg)
+            elif name == "dab_start":
+                self._start_dab(arg)
+            elif name == "dab_stop":
+                if self.state == "dab":
+                    self._stop_dab()
+            elif name == "dab_scan":
+                self._dab_scan()
+            elif name == "sonde_start":
+                self._start_sonde()
+            elif name == "sonde_stop":
+                if self.state == "sonde":
+                    self._stop_sonde()
+            elif name == "adsb_start":
+                self._start_adsb()
+            elif name == "adsb_stop":
+                if self.state == "adsb":
+                    self._stop_adsb()
+            elif name == "acars_start":
+                self._start_acars()
+            elif name == "acars_stop":
+                if self.state == "acars":
+                    self._stop_acars()
+            elif name == "listen":
+                self.want_scan = False
+                if self._open():
+                    if self.hold:
+                        self._end_hold(resume=False)
+                    self._setup_listen(arg["freq"], arg["mode"], arg["bw"])
+                    self.state = "listen"
+            elif name == "scan":
+                self.want_scan = True
+                self._retry_quiet = False
+                self._try_resume_scan()
+            elif name == "stop":
+                self.want_scan = False
+                self._go_idle()
+            elif name == "memscan":
+                self._start_memscan()
+            elif name == "skip":
+                if self.state == "hold":
+                    self.hold["skip"] = True
+                elif self.state == "memscan":
+                    self.mscan["skip"] = True
+            elif name == "pause":
+                # Pausa: sul segnale resta in ascolto senza limiti di tempo; in scansione si ferma dov'è.
+                # Riprendi: continua dallo stesso punto (lo Stop invece azzera e chiude tutto).
+                now = time.time()
+                if self.state == "memscan":
+                    self.mscan["paused"] = not self.mscan.get("paused")
+                    self.mscan["last_open"] = now
+                elif self.state == "hold":
+                    h = self.hold
+                    h["paused"] = not h.get("paused")
+                    if not h["paused"]:
+                        h["start"] = h["last"] = now
+                elif self.state == "scan":
+                    self.state = "paused"
+                elif self.state == "paused":
+                    self.state = "scan"
+                self._emit_status(force=True)
+            elif name == "reload":
+                self._load_aliases()
+                self.plan_dirty = True
+                if self.sdr is not None:
+                    self._apply_device()
+            elif name == "doppler":
+                if self.chain is not None and self.state == "listen":
+                    self.chain.sat = True
+                    self.chain.set_afc(float(arg))
+            elif name == "replan":
+                self.plan_dirty = True
+            elif name == "tempskip_clear":
+                self.temp_skip.clear()
+            self._emit_status(force=True)
+
+    # --- calibrazione PPM su una portante di frequenza nota ---------------
+    def _suspend(self):
+        """Sospende ascolto, scansione o ACARS; restituisce la funzione che li fa ripartire."""
+        prev = self.state
+        prev_listen = (self.chain.freq, self.chain.mode, self.chain.bw) if self.chain else None
+        was_acars = prev == "acars"
+        was_dab = self.dab.channel if prev == "dab" else None
+        if was_acars:
+            self._stop_acars()
+        if was_dab:
+            self._stop_dab()
+        if self.hold:
+            self._end_hold(resume=False)
+        self._stop_listen()
+        resume_scan = self.want_scan or prev in ("scan", "hold", "paused")
+        self.want_scan = False
+
+        def finish():
+            self.state = "idle"
+            if was_acars:
+                self._start_acars()
+            elif was_dab:
+                self._start_dab(was_dab)
+            elif prev_listen and prev == "listen" and self._open():
+                self._setup_listen(*prev_listen)
+                self.state = "listen"
+            elif resume_scan:
+                self.want_scan = True
+                self._next_retry = 0.0
+            self._emit_status(force=True)
+        return finish
+
+    def _cancel_requested(self, names):
+        try:
+            name, _ = self.cmds.get_nowait()
+            return name in names
+        except queue.Empty:
+            return False
+
+    # --- registrazione IQ (segnale grezzo, formato SigMF cu8) ----------------
+    def _iq_record(self, a):
+        finish = self._suspend()
+        if not self._open():
+            self.ev.emit({"t": "iq", "phase": "error", "msg": "Chiavetta non disponibile."})
+            finish()
+            return
+        f, rate, secs = int(a["freq"]), int(a["rate"]), float(a["seconds"])
+        need_mb = rate * 2 * secs / 1048576
+        if self.free_mb is not None and self.free_mb() < need_mb + 500:
+            self.ev.emit({"t": "iq", "phase": "error",
+                          "msg": f"Spazio insufficiente: servono {need_mb:.0f} MB più 500 di margine."})
+            finish()
+            return
+        off = 60000 if rate <= 300000 else 200000      # il picco DC resta lontano dal segnale
+        center = f + off
+        self._async_stop()
+        self._set_fs(rate)
+        self.sdr.center_freq = center
+        chunk = max(16384, (rate // 2) // 512 * 512)     # circa 0,25 s, multiplo di 512 byte
+        bytes(self.sdr.read_bytes(chunk))               # scarta i primi campioni
+        d = self.cfg.section("device")
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        name = f"iq_{stamp}_{f / 1e6:.5f}MHz_{rate // 1000}k"
+        os.makedirs(self.iq_dir, exist_ok=True)
+        data_path = os.path.join(self.iq_dir, name + ".sigmf-data")
+        total, target, t0, last_ev = 0, int(rate * 2 * secs), time.time(), 0.0
+        self.state = "iq"
+        self._emit_status(force=True)
+        cancelled = failed = False
+        try:
+            with open(data_path, "wb") as fh:
+                while total < target:
+                    if self._cancel_requested(("iq_cancel", "stop", "scan", "listen", "acars_start")):
+                        cancelled = True
+                        break
+                    buf = bytes(self.sdr.read_bytes(min(chunk, target - total + 511) // 512 * 512 or 512))
+                    fh.write(buf)
+                    total += len(buf)
+                    if time.time() - last_ev > 0.5:
+                        last_ev = time.time()
+                        self.ev.emit({"t": "iq", "phase": "rec", "elapsed": round(time.time() - t0, 1),
+                                      "seconds": secs, "mb": round(total / 1048576, 1)})
+        except Exception as e:  # noqa: BLE001
+            failed = True
+            self.ev.emit({"t": "iq", "phase": "error", "msg": f"Registrazione interrotta: {e}"})
+        n_samples = total // 2
+        meta = {
+            "global": {"core:datatype": "cu8", "core:sample_rate": rate, "core:version": "1.0.0",
+                       "core:hw": "RTL-SDR", "core:recorder": "Spectra",
+                       "core:description": f"Segnale a {f / 1e6:.5f} MHz, centro registrazione spostato di "
+                                           f"{off / 1000:.0f} kHz",
+                       "spectra:signal_frequency": f, "spectra:offset_hz": off,
+                       "spectra:ppm": int(d.get("ppm", 0) or 0), "spectra:gain": d.get("gain", "auto")},
+            "captures": [{"core:sample_start": 0, "core:frequency": center,
+                          "core:datetime": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0))}],
+            "annotations": [{"core:sample_start": 0, "core:sample_count": n_samples,
+                             "core:freq_lower_edge": f - 12500, "core:freq_upper_edge": f + 12500,
+                             "core:label": a.get("label") or "segnale"}],
+        }
+        if total > 0:
+            with open(os.path.join(self.iq_dir, name + ".sigmf-meta"), "w", encoding="utf-8") as fm:
+                json.dump(meta, fm, indent=1)
+        if not failed:
+            self.ev.emit({"t": "iq", "phase": "done", "name": name, "cancelled": cancelled,
+                          "seconds": round(n_samples / rate, 1), "mb": round(total / 1048576, 1)})
+        finish()
+
+    def _calibrate(self, a):
+        finish = self._suspend()
+        if not self._open():
+            self.ev.emit({"t": "calib", "phase": "error", "msg": "Chiavetta non disponibile."})
+            finish()
+            return
+        f, bw = int(a["freq"]), float(a.get("bw", 12500))
+        timeout = float(a.get("timeout", 60))
+        off = 60000
+        self._set_fs(LISTEN_FS)
+        self.sdr.center_freq = f + off
+        self._read(16384)
+        self.state = "calib"
+        self._emit_status(force=True)
+        n = 61440                                   # 0,256 s, risoluzione 3,9 Hz
+        win = np.hanning(n)
+        freqs = np.fft.fftshift(np.fft.fftfreq(n, 1.0 / LISTEN_FS))
+        sel = np.abs(freqs + off) <= bw / 2
+        vals, snrs, t0 = [], [], time.time()
+        cancelled = False
+        while time.time() - t0 < timeout and len(vals) < 16:
+            try:
+                name, _ = self.cmds.get_nowait()
+                if name in ("calib_cancel", "stop", "scan", "listen", "acars_start"):
+                    cancelled = True
+                    break
+            except queue.Empty:
+                pass
+            x = self._read(n)
+            if x is None:
+                break
+            pc = dsp.psd(x, 1024)
+            snr = float(dsp.channels_snr(pc, LISTEN_FS, [-off], bw, dsp.noise_floor(pc))[0])
+            if snr >= 12.0:
+                X = np.fft.fftshift(np.fft.fft(x * win))
+                p = X.real ** 2 + X.imag ** 2
+                w = np.clip(p[sel] - 4.0 * np.median(p), 0, None)
+                if w.sum() > 0:
+                    vals.append(float((freqs[sel] * w).sum() / w.sum() + off))
+                    snrs.append(snr)
+            self.ev.emit({"t": "calib", "phase": "measure", "elapsed": round(time.time() - t0, 1),
+                          "snr": round(snr, 1), "n": len(vals), "need": 16,
+                          "last": round(vals[-1], 1) if vals else None})
+        cur = int(self.cfg.section("device").get("ppm", 0) or 0)
+        if cancelled:
+            self.ev.emit({"t": "calib", "phase": "error", "msg": "Calibrazione annullata."})
+        elif len(vals) >= 6:
+            off_hz = float(np.median(vals))
+            spread = float(np.percentile(vals, 75) - np.percentile(vals, 25))
+            resid = -off_hz / f * 1e6
+            exact = cur + resid
+            self.ev.emit({"t": "calib", "phase": "done", "freq": f, "offset_hz": round(off_hz, 1),
+                          "spread_hz": round(spread, 1), "resid_ppm": round(resid, 2), "current": cur,
+                          "exact": round(exact, 2), "proposed": int(round(exact)),
+                          "snr": round(float(np.median(snrs)), 1), "samples": len(vals)})
+        else:
+            self.ev.emit({"t": "calib", "phase": "error",
+                          "msg": f"Portante non abbastanza forte o stabile ({len(vals)} misure valide su 6 "
+                                 "necessarie). Scegli un segnale più forte o allunga la durata."})
+        finish()
+
+    # --- DAB/DAB+ -----------------------------------------------------------------
+    def _start_dab(self, channel):
+        self._dab_snr = None
+        if self.state == "acars":
+            self._stop_acars()
+        if self.hold:
+            self._end_hold(resume=False)
+        self._stop_listen()
+        self.want_scan = False
+        self._close()
+        self.state = "dab"
+        if not self.dab.start(channel):
+            self.state = "idle"
+        self._emit_status(force=True)
+
+    def _stop_dab(self):
+        self.dab.stop()
+        self.state = "idle"
+        time.sleep(0.5)
+
+    def _dab_scan(self):
+        """Ricerca dei multiplex: misura veloce della potenza su ogni canale della Banda III,
+        poi welle-cli sui canali con segnale per leggere nome dell'ensemble e servizi."""
+        finish = self._suspend()
+        if self.state == "dab":
+            self._stop_dab()
+        if not self._open():
+            self.ev.emit({"t": "dab_scan", "phase": "error", "msg": "Chiavetta non disponibile."})
+            finish()
+            return
+        self.state = "dabscan"
+        self._emit_status(force=True)
+        names = [c for c in DAB_CHANNELS if not c.endswith("N")]
+        self._set_fs(2_048_000)
+        levels = {}
+        for i, ch in enumerate(names):
+            if self._cancel_requested(("dab_cancel", "stop", "scan", "listen", "acars_start")):
+                self.ev.emit({"t": "dab_scan", "phase": "error", "msg": "Ricerca annullata."})
+                finish()
+                return
+            self.sdr.center_freq = int(DAB_CHANNELS[ch] * 1e6)
+            if self._read(SCAN_SETTLE) is None:
+                finish()
+                return
+            x = self._read(SCAN_BLOCK)
+            if x is None:
+                finish()
+                return
+            p = dsp.patch_dc(dsp.psd(x, SCAN_NFFT))
+            k = SCAN_NFFT // 2
+            half = int(700_000 / (2_048_000 / SCAN_NFFT))
+            levels[ch] = float(10 * np.log10(np.mean(p[k - half:k + half])))
+            self.ev.emit({"t": "dab_scan", "phase": "power", "channel": ch, "i": i + 1, "n": len(names)})
+        floor = float(np.percentile(list(levels.values()), 25))
+        cand = [c for c in names if levels[c] - floor >= 5.0]
+        # tra due canali adiacenti con segnale, il più forte (canali sovrapposti)
+        cand = sorted(cand, key=lambda c: -levels[c])
+        self._close()
+        found = []
+        for j, ch in enumerate(cand):
+            if self._cancel_requested(("dab_cancel", "stop", "scan", "listen", "acars_start")):
+                break
+            self.ev.emit({"t": "dab_scan", "phase": "decode", "channel": ch, "i": j + 1, "n": len(cand),
+                          "level": round(levels[ch] - floor, 1)})
+            if not self.dab.start(ch):
+                break
+            res = self.dab.wait_ensemble(25)
+            self.dab.stop()
+            time.sleep(0.8)
+            if res and res["ensemble"]:
+                found.append({"channel": ch, "freq": DAB_CHANNELS[ch], "label": res["ensemble"],
+                              "level": round(levels[ch] - floor, 1),
+                              "services": [{"sid": s["sid"], "label": s["label"], "type": s["type"],
+                                            "pty": s["pty"]} for s in res["services"] if s["label"]]})
+        found.sort(key=lambda e: DAB_CHANNELS[e["channel"]])
+        self.cfg.update("dab", {"ensembles": found})
+        self.ev.emit({"t": "dab_scan", "phase": "done", "ensembles": found,
+                      "candidates": len(cand), "decoder": self.dab.available()})
+        finish()
+
+    def _start_acars(self):
+        """L'ACARS usa la chiavetta in esclusiva: si fermano ascolto e scansione."""
+        if self.state == "sonde":
+            self._stop_sonde()
+        if self.hold:
+            self._end_hold(resume=False)
+        self._stop_listen()
+        self.want_scan = False
+        self._close()
+        self.state = "acars"
+        if not self.acars.start():
+            self.state = "idle"
+
+    def _start_adsb(self):
+        """L'ADS-B (readsb) usa la chiavetta in esclusiva, come ACARS, DAB e radiosonde."""
+        if self.state == "sonde":
+            self._stop_sonde()
+        if self.state == "acars":
+            self._stop_acars()
+        if self.state == "dab":
+            self._stop_dab()
+        if self.hold:
+            self._end_hold(resume=False)
+        self._stop_listen()
+        self.want_scan = False
+        self.mscan = None
+        self._close()
+        self.state = "adsb"
+        if not self.adsb.start():
+            self.state = "idle"
+        self._emit_status(force=True)
+
+    def _stop_adsb(self):
+        self.adsb.stop()
+        self.state = "idle"
+        time.sleep(0.5)   # lascia il tempo al driver USB di liberare la chiavetta
+
+    def _stop_acars(self):
+        self.acars.stop()
+        self.state = "idle"
+        time.sleep(0.5)   # lascia il tempo al driver USB di liberare la chiavetta
+
+    def _start_sonde(self):
+        """Le radiosonde (auto_rx) usano la chiavetta in esclusiva, come ACARS e DAB."""
+        if self.sonde is None:
+            return
+        if self.state == "acars":
+            self._stop_acars()
+        if self.state == "dab":
+            self._stop_dab()
+        if self.hold:
+            self._end_hold(resume=False)
+        self._stop_listen()
+        self.want_scan = False
+        self._close()
+        self.state = "sonde"
+        if not self.sonde.start():
+            self.state = "idle"
+        self._emit_status(force=True)
+
+    def _stop_sonde(self):
+        if self.sonde is not None:
+            self.sonde.stop()
+        self.state = "idle"
+        time.sleep(0.5)   # lascia il tempo al driver USB di liberare la chiavetta
+
+    def _go_idle(self):
+        if self.state == "adsb":
+            self._stop_adsb()
+        if self.state == "sonde":
+            self._stop_sonde()
+        if self.state == "acars":
+            self._stop_acars()
+        if self.state == "dab":
+            self._stop_dab()
+        if self.hold:
+            self._end_hold(resume=False)
+        self._stop_listen()
+        self.state = "idle"
+        self._emit_status(force=True)
+
+    # --- ascolto ------------------------------------------------------------
+    def _setup_listen(self, freq, mode, bw):
+        off = int(self.cfg.section("device").get("offset_hz", 60000))
+        self._set_fs(LISTEN_FS)
+        self.sdr.center_freq = freq + off
+        self._async_flush()
+        self.chain = ListenChain(freq, mode, bw, off)
+        if self._afc_on(self.chain) and self.afc_ppm is not None:
+            # parte già dall'errore stimato sulle frequenze precedenti: aggancio immediato
+            lim = min(float(self.cfg.section("listen").get("afc_max_khz", 7.5)) * 1000, 0.35 * self.chain.bw)
+            self.chain.set_afc(max(-lim, min(lim, self.afc_ppm * freq * 1e-6)))
+        if mode not in ANALOG:
+            # dsd-fme ripartito da zero a ogni frequenza: niente audio vecchio di un'altra frequenza nei
+            # suoi buffer. L'audio dei primi istanti lo conserva il decoder e glielo passa appena collegato
+            self.decoder.stop()
+            self.decoder.start(self.chain.eff_mode)
+        else:
+            self.decoder.stop()
+        if self.aprs is not None:
+            if mode == "APRS":
+                self.aprs.start(freq)
+            else:
+                self.aprs.stop()
+        self._read_cont(8192)                       # scarta l'assestamento del sintetizzatore
+
+    def _stop_listen(self, keep_decoder=False):
+        self._async_stop()
+        c = self.chain
+        if keep_decoder:
+            self.decoder.detach()
+        else:
+            self.decoder.stop()
+        if self.aprs is not None and self.aprs.running:
+            self.aprs.stop()
+        if c is not None:
+            self._process_calls(time.time())
+            if c.fm_call:
+                self._finish_call(c.fm_call, c.freq, fm=True)
+                c.fm_call = None
+        self.chain = None
+
+    # --- identificazione: alias e database RadioID ------------------------
+    def _load_aliases(self):
+        self._aliases = {(a["kind"], int(a["number"])): a for a in self.cfg.section("aliases")}
+
+    def _identify(self, call):
+        out = {"tg_name": None, "who": None, "callsign": call.get("callsign"), "ignore": False}
+        try:
+            tg = int(call["tg"]) if call.get("tg") else None
+            src = int(call["src"]) if call.get("src") else None
+        except ValueError:
+            tg = src = None
+        if tg is not None:
+            a = self._aliases.get(("tg", tg))
+            if a:
+                out["tg_name"] = a["name"] or None
+                out["ignore"] = out["ignore"] or a["ignore"]
+        if src is not None:
+            a = self._aliases.get(("id", src))
+            if a:
+                out["who"] = a["name"] or None
+                out["ignore"] = out["ignore"] or a["ignore"]
+            elif self.radioid is not None and call.get("mode") in ("DMR", "DMRDM", None) and src >= 100000:
+                r = self.radioid.lookup(src)
+                if r:
+                    out["callsign"] = out["callsign"] or r["callsign"]
+                    who = " ".join(x for x in (r["callsign"], r["name"]) if x)
+                    out["who"] = who + (f" ({r['loc']})" if r["loc"] else "")
+        if not out["who"] and out["callsign"]:
+            out["who"] = out["callsign"]
+        return out
+
+    # --- chiamate -----------------------------------------------------------
+    def _process_calls(self, now):
+        c = self.chain
+        for kind, call in self.decoder.drain(now):
+            if kind == "start":
+                if self.recorder is not None and self.recorder.enabled():
+                    self.recorder.start(call["uid"], call["start"])
+            elif c is not None:
+                self._finish_call(call, c.freq)
+
+    def _finish_call(self, call, freq, fm=False, discard=False):
+        now = time.time()
+        dur = call["last"] - call["start"]
+        ident = self._identify(call)
+        mode = call.get("mode") or ("FM" if fm else None)
+        keep = not discard and dur >= 0.3 and not ident["ignore"]
+        audio = None
+        if self.recorder is not None:
+            meta = {"freq": freq, "mode": mode, "slot": call.get("slot"), "tg": call.get("tg"),
+                    "src": call.get("src"), "callsign": ident["callsign"], "enc": call.get("enc")}
+            audio = self.recorder.end(call["uid"], meta, keep=keep)
+        if not keep:
+            return
+        if self.hold and self.hold.get("pending"):
+            self._confirm_hold(now)
+        row = {"session_id": self.hold["sid"] if self.hold else None, "freq": freq,
+               "start_ts": call["start"], "end_ts": call["last"], "mode": mode,
+               "slot": call.get("slot") if call.get("slot") in ("1", "2") else None,
+               "tg": call.get("tg"), "src": call.get("src"), "callsign": ident["callsign"],
+               "who": ident["who"], "tg_name": ident["tg_name"], "enc": int(bool(call.get("enc"))),
+               "audio": audio}
+        row["id"] = self.store.add_call(row)
+        row["duration"] = round(dur, 1)
+        self.ev.emit(dict(row, t="call"))
+
+    def _active_calls(self, now):
+        out = []
+        calls = self.decoder.active_calls()
+        if self.chain is not None and self.chain.fm_call:
+            calls.append(self.chain.fm_call)
+        for call in calls:
+            ident = self._identify(call)
+            out.append({"slot": call.get("slot"), "mode": call.get("mode"), "tg": call.get("tg"),
+                        "src": call.get("src"), "tg_name": ident["tg_name"], "who": ident["who"],
+                        "enc": bool(call.get("enc")), "ignore": ident["ignore"],
+                        "dur": round(now - call["start"], 1), "cc": call.get("cc"), "ran": call.get("ran")})
+        return sorted(out, key=lambda x: x["slot"] or "")
+
+    def _afc_on(self, c):
+        if getattr(c, "sat", False):
+            return False        # satellite: la correzione la fa il Doppler calcolato
+        return c.mode not in ANALOG and bool(self.cfg.section("listen").get("afc", True))
+
+    def _afc_update(self, c, d, y=None):
+        """AFC dei modi digitali. Nei segnali a 2/4 livelli (DMR, D-STAR, NXDN, YSF, dPMR, M17) i simboli
+        sono equilibrati, quindi la media della frequenza istantanea è lo scostamento della portante.
+        La si riporta a zero con un anello lento, che segue anche la deriva della chiavetta che si scalda."""
+        # media pesata sulla potenza: le pause dei segnali a divisione di tempo (DMR in diretta, 30 ms
+        # sì e 30 no) e il rumore tra un simbolo e l'altro non spostano più la stima
+        w = np.abs(y[-len(d):]) ** 2 if y is not None and len(y) >= len(d) else None
+        if w is not None and float(w.sum()) > 0:
+            err = float(np.sum(w * d) / np.sum(w)) * CHAN_FS / (2.0 * np.pi)
+        else:
+            err = float(np.mean(d)) * CHAN_FS / (2.0 * np.pi)
+        # mai oltre un terzo del canale: così non si aggancia al canale accanto più forte
+        lim = min(float(self.cfg.section("listen").get("afc_max_khz", 7.5)) * 1000, 0.35 * c.bw)
+        k = 0.5 if c.afc_n < 8 else 0.15          # aggancio rapido, poi inseguimento dolce
+        c.set_afc(max(-lim, min(lim, c.afc + k * err)))
+        c.afc_n += 1
+        if c.afc_n >= 16 and abs(err) < 300:
+            ppm = c.afc * 1e6 / c.freq
+            self.afc_ppm = ppm if self.afc_ppm is None else 0.9 * self.afc_ppm + 0.1 * ppm
+
+    def _listen_step(self):
+        c = self.chain
+        x = self._read_cont(LISTEN_BLOCK)
+        if x is None or c is None:
+            return
+        now = time.time()
+        dt = LISTEN_BLOCK / LISTEN_FS
+        p = dsp.psd(x, LISTEN_NFFT)
+        floor = dsp.noise_floor(p)
+        snr = float(dsp.channels_snr(p, LISTEN_FS, [-c.offset + c.afc], c.bw, floor, peak=c.mode == "AM")[0])
+        lvl = dsp.channel_dbfs(p, LISTEN_FS, -c.offset + c.afc, c.bw)
+        c.lvl = lvl if c.lvl is None else 0.7 * c.lvl + 0.3 * lvl     # S-meter un po' smorzato
+
+        y = c.chan.process(c.mixer.process(x))
+        if c.ch2 is not None:
+            y = c.ch2.process(y)
+        d = c.fm.process(y)
+        if self._afc_on(c) and snr >= 10.0:
+            self._afc_update(c, d, y)
+        if self.decoder.running:
+            self.decoder.feed(dsp.to_dsd_pcm(d))
+        if c.mode == "APRS" and self.aprs is not None and self.aprs.running:
+            self.aprs.feed(dsp.to_dsd_pcm(d))      # sempre, anche a squelch chiuso: Dire Wolf ha il suo DCD
+
+        scfg = self.cfg.section("scan")
+        lcfg = self.cfg.section("listen")
+        if self.state == "memscan" and self.mscan:
+            m = self.mscan["cur"]        # scansione memorie: squelch salvato nella memoria
+            lcfg.update(squelch_db=float(m.get("squelch_db", 8)), auto_squelch=bool(m.get("auto_squelch")))
+        thr = scfg["threshold_db"] if self.state == "hold" else lcfg["squelch_db"]
+        if lcfg.get("auto_squelch"):
+            # squelch automatico: impara il rumore del canale mentre è chiuso e si tiene
+            # "margine" dB sopra la sua media più due deviazioni standard
+            margin = float(lcfg.get("auto_margin_db", 5.0))
+            sq = min(25.0, max(3.0, c.noise_mu + margin + 2.0 * c.noise_var ** 0.5))
+            if snr < sq:
+                a = 0.05
+                dev = snr - c.noise_mu      # (non usare "d": è il segnale demodulato)
+                c.noise_mu += a * dev
+                c.noise_var = max(0.05, (1 - a) * (c.noise_var + a * dev * dev))
+            c.sq = round(sq, 1)
+        else:
+            sq = thr
+            c.sq = None
+        is_open = snr >= sq
+        c.is_open = is_open
+        c.last_snr = snr
+        c.last_detected = None
+        c.open_time = c.open_time + dt if is_open else max(0.0, c.open_time - dt)
+        digital = self.decoder.recent_sync(1.5)
+
+        # ripieghi del decoder (come fanno OpenWebRX e DSDPlus quando il modo non è quello atteso)
+        if c.mode not in ANALOG:
+            if (not self.decoder.running and self.decoder.failed_mode == "AUTO"
+                    and c.eff_mode == "AUTO" and not c.tried_legacy and self.decoder.available()):
+                # versione di dsd-fme senza -ft: si usa direttamente -fa
+                self._error("dsd-fme non accetta -ft: in AUTO uso -fa (DMR riconosciuto peggio, conviene aggiornare dsd-fme).")
+                c.tried_legacy = True
+                self.decoder.start("AUTO2")
+            elif (not self.decoder.running and self.decoder.failed_mode == c.eff_mode
+                    and c.eff_mode != "AUTO" and self.decoder.available()):
+                self._error(f"dsd-fme non accetta le opzioni per {c.eff_mode}: passo al rilevamento automatico.")
+                c.eff_mode = "AUTO"
+                self.decoder.start("AUTO")
+            elif (c.mode == "AUTO" and c.eff_mode == "AUTO" and self.decoder.running
+                  and self.decoder.mode == "AUTO" and not c.tried_legacy
+                  and c.open_time > 3.0 and not self.decoder.recent_sync(3.0)):
+                # -ft (DMR, YSF, P25) non ha agganciato niente: seconda prova con -fa (D-STAR, NXDN...)
+                c.tried_legacy = True
+                self.ev.emit({"t": "decoder", "line": "# nessun sincronismo DMR/YSF/P25: provo D-STAR/NXDN"})
+                self.decoder.start("AUTO2")
+            elif (c.mode == "AUTO" and c.eff_mode == "AUTO" and self.decoder.running
+                  and self.decoder.mode == "AUTO2" and c.tried_legacy and not c.tried_ft
+                  and c.open_time > 3.0 and not self.decoder.recent_sync(3.0)):
+                # era rimasto in -fa dalla frequenza precedente e qui non aggancia: prova -ft (DMR, YSF, P25)
+                c.tried_ft = True
+                self.ev.emit({"t": "decoder", "line": "# nessun sincronismo D-STAR/NXDN: provo DMR/YSF/P25"})
+                self.decoder.start("AUTO")
+            elif c.eff_mode != c.mode and c.open_time > 3.0 and not self.decoder.recent_sync(3.0):
+                self.ev.emit({"t": "decoder", "line": f"# nessun sincronismo {c.eff_mode}: provo AUTO"})
+                self.store.forget_mode(c.freq)
+                c.eff_mode = "AUTO"
+                self.decoder.start("AUTO")
+
+        if c.mode == "AM":
+            # demodulazione d'inviluppo con controllo automatico del guadagno
+            env = np.abs(c.am_ch.process(y)).astype(np.float32)
+            m = float(env.mean()) + 1e-9
+            c.am_dc = m if c.am_dc is None else 0.8 * c.am_dc + 0.2 * m
+            audio = c.hp.process(c.aud.process(env / c.am_dc - 1.0))
+            # volume costante anche con modulazione scarsa (gli aerei modulano spesso al 30%):
+            # sale in fretta, scende piano, guadagno tra 1x e 4x rispetto a prima
+            r = float(np.sqrt(np.mean(audio * audio))) + 1e-6
+            if c.am_rms is None:
+                c.am_rms = r
+            else:
+                c.am_rms = 0.5 * c.am_rms + 0.5 * r if r > c.am_rms else 0.9 * c.am_rms + 0.1 * r
+            gain = float(np.clip(11000.0 / c.am_rms, 18000.0, 72000.0))
+        else:
+            audio = c.hp.process(c.aud.process(d))
+            gain = 60000.0
+        analog = c.mode in ANALOG or (c.mode == "AUTO" and not digital)
+        if is_open and analog:
+            a = audio * (gain * float(lcfg.get("audio_gain", 1.0)))
+            if c.mode == "AM":
+                a = 30000.0 * np.tanh(a / 30000.0)      # limitatore morbido: niente distorsione sui picchi
+            pcm = np.clip(a, -32767, 32767).astype("<i2").tobytes()
+            self.ev.audio(16000, pcm)
+            if c.fm_call is None:
+                c.fm_call = {"uid": f"f{next(self._fm_uid)}", "slot": "0", "start": now, "last": now,
+                             "mode": c.mode if c.mode in ("AM", "APRS") else "FM", "enc": False}
+                if self.recorder is not None and self.recorder.enabled(fm=True):
+                    self.recorder.start(c.fm_call["uid"], now)
+            c.fm_call["last"] = now
+            if self.recorder is not None:
+                self.recorder.write(c.fm_call["uid"], 16000, pcm)
+        if c.fm_call and (digital or now - c.fm_call["last"] > 1.5):
+            self._finish_call(c.fm_call, c.freq, fm=True, discard=digital)
+            c.fm_call = None
+
+        # chiamate digitali: chiusura, registro, alias da ignorare
+        self._process_calls(now)
+        active = self._active_calls(now)
+        for a in active:
+            if a["ignore"] and a["slot"] in ("0", "1", "2") and a["mode"] not in ANALOG:
+                self.decoder.muted_slots.add(a["slot"])
+        if self.state == "hold" and active and all(a["ignore"] for a in active):
+            self.hold["skip"] = True
+
+        if digital:
+            detected = self.decoder.detected
+        elif c.mode in ANALOG:
+            detected = c.mode
+        elif c.open_time > AUTO_WAIT_S and c.mode == "AUTO":
+            # nessun sincronismo digitale: probabilmente FM, ma non e' una certezza
+            detected = "FM?" if is_open else None
+        else:
+            detected = None
+
+        if self.state == "hold":
+            self._hold_step(now, snr, thr, detected)
+        c.last_detected = detected
+
+        self._emit_status(snr=snr, open_=is_open, detected=detected)
+        if now - self._last_spec > 0.25:
+            self._last_spec = now
+            self.ev.emit({"t": "spectrum", "center": c.freq + c.offset, "span": LISTEN_FS,
+                          "freq": c.freq, "bw": c.bw, "db": dsp.spectrum_db(p).tolist(),
+                          "floor": round(10 * np.log10(floor), 1)})
+
+    # --- scansione ----------------------------------------------------------
+    def _build_plan(self):
+        cfg = self.cfg.all()
+        lock = set(cfg["lockout"])
+        # frequenze memorizzate da saltare (le prioritarie restano controllate a parte)
+        mems = sorted(int(round(m["freq_mhz"] * 1e6)) for m in cfg.get("memories", [])) \
+            if cfg["scan"].get("skip_memories") else []
+
+        def memorized(f):
+            i = bisect.bisect_left(mems, f - 500)
+            return i < len(mems) and mems[i] <= f + 500
+
+        chans, seen = [], set()
+        for b in cfg["banks"]:
+            if b.get("enabled"):
+                for c in bank_channels(b):
+                    if c.freq not in seen:
+                        seen.add(c.freq)
+                        # le frequenze escluse e quelle memorizzate saltate restano nella misura: se lì c'è
+                        # una portante forte, i canali a 12,5 kHz sopra e sotto vengono riconosciuti come suo
+                        # "trabocco". Togliendole del tutto, lo scanner si fermava proprio accanto a loro
+                        c.mute = c.freq in lock or bool(mems and memorized(c.freq))
+                        chans.append(c)
+        # un canale "di guardia" (solo misurato) oltre ciascun estremo dei banchi: una portante forte appena
+        # fuori dal banco non fa più fermare lo scanner sul primo o sull'ultimo canale. Si aggiungono dopo
+        # tutti i banchi, così non prendono mai il posto di un canale vero di un altro banco
+        for b in cfg["banks"]:
+            if b.get("enabled") and b.get("start_mhz") and b.get("end_mhz"):
+                step = exact_step(b["step_khz"]) * 1000
+                for f in (int(round(b["start_mhz"] * 1e6 - step)), int(round(b["end_mhz"] * 1e6 + step))):
+                    if f not in seen:
+                        seen.add(f)
+                        chans.append(Channel(f, b["bw_khz"] * 1000, b, mute=True))
+        chans.sort(key=lambda c: c.freq)
+        fs = int(cfg["scan"]["sample_rate"])
+        self.plan = build_windows(chans, fs)
+        self.plan_fs = fs
+        self.win = 0
+        # tutti i canali dei banchi, già al loro posto nel grafico anche prima di essere misurati
+        self.sweep = {c.freq: 0.0 for c in chans if not c.mute}
+        self.sweep_bank = {c.freq: c.bank["name"] for c in chans if not c.mute}
+        self.plan_dirty = False
+        self.ev.emit({"t": "plan", "channels": len(chans), "windows": len(self.plan)})
+
+    def _scan_step(self):
+        if self.plan_dirty or self.plan is None:
+            self._build_plan()
+        if not self.plan:
+            self._error("Nessun canale da scansionare: attiva almeno un banco.")
+            self._go_idle()
+            return
+        fs = self.plan_fs
+        if self._prio_due(time.time()):
+            hit = self._prio_probe(fs)
+            if hit:
+                self._start_prio_hold(*hit)
+                return
+        self._set_fs(fs)
+        if self.win >= len(self.plan):
+            self.win = 0
+        wc, chans, offs, bws = self.plan[self.win]
+        self.sdr.center_freq = wc
+        if self._read(SCAN_SETTLE) is None:
+            return
+        x = self._read(SCAN_BLOCK)
+        if x is None:
+            return
+        now = time.time()
+        segs = dsp.psd_segments(x, SCAN_NFFT, SCAN_SEGS)
+        p = dsp.patch_dc(segs.mean(axis=0))
+        floor = dsp.noise_floor(p)
+        peak = [ch.bank.get("mode") == "AM" for ch in chans]
+        snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=peak)
+        # segnali a burst (DMR in diretta, dPMR a pacchetti): la media sui 48 ms li attenua fino a 10 dB.
+        # Si guarda anche il pezzo da 8 ms più forte, con 2 dB di margine contro i picchi di rumore
+        burst = np.max([dsp.channels_snr(dsp.patch_dc(sg), fs, offs, bws, floor, peak=peak) for sg in segs], axis=0)
+        snrs = np.maximum(snrs, burst - 2.0)
+        scfg = self.cfg.section("scan")
+        thr = float(scfg["threshold_db"])
+        if now - self._last_spec > 0.25:
+            # spettro della porzione di banda che lo scanner sta esaminando (grafico classico)
+            self._last_spec = now
+            self.ev.emit({"t": "spectrum", "center": wc, "span": fs, "freq": None, "bw": None,
+                          "thr": thr, "db": dsp.spectrum_db(p).tolist(),
+                          "floor": round(10 * np.log10(floor), 1)})
+        best = None
+        cands = []
+        above = snrs >= thr
+        for k, (ch, snr) in enumerate(zip(chans, snrs)):
+            snr = float(snr)
+            if ch.mute:
+                continue            # misurato solo per i vicini
+            self.sweep[ch.freq] = snr
+            self.sweep_bank[ch.freq] = ch.bank["name"]
+            if not above[k]:
+                continue
+            # canali adiacenti: un vicino più forte "trabocca" nel canale e lì vale solo il più forte,
+            # salvo che il più debole sia chiaramente un segnale a sé: sopra soglia anche nella metà
+            # lontana dal vicino e separato da lui da una "valle" di almeno 6 dB
+            masked = False
+            # vicini cercati per frequenza (non per posizione nell'elenco): con banchi sovrapposti a griglie
+            # diverse (PMR446 a 6,25 kHz dalla griglia UHF, banchi a 5 o 6,25 kHz) lo stesso segnale cade su
+            # più canali vicini e va contato una volta sola
+            for j in self._near(chans, k):
+                if snrs[j] <= snr:
+                    continue
+                df = abs(chans[j].freq - ch.freq)
+                span = max(ch.bw, chans[j].bw)
+                if df < 0.75 * span or snrs[j] - snr >= 25.0:
+                    masked = True       # più vicino di un canale: è lo stesso segnale; o il vicino è enorme
+                    break
+                side = -1 if chans[j].freq > ch.freq else 1
+                far = dsp.half_snr(p, fs, offs[k], bws[k], floor, side)
+                near = dsp.half_snr(p, fs, offs[k], bws[k], floor, -side)
+                valley = dsp.valley_snr(p, fs, offs[k], offs[j], floor)
+                # un segnale vero e separato: sopra soglia anche lontano dal vicino, piatto sul suo canale
+                # e con una "valle" tra i due
+                if not (far >= thr and far >= near - 4.0 and snr - valley >= 6.0):
+                    masked = True
+                    break
+            if masked:
+                continue
+            cands.append((k, ch, snr))
+
+        # verifica: i candidati si rimisurano con la chiavetta sintonizzata altrove (centro spostato di
+        # circa un terzo della banda). Un segnale vero resta dov'è; immagini (la "copia speculare" di un
+        # segnale forte), spurie del quarzo e prodotti d'intermodulazione si spostano o spariscono.
+        # Così non si registrano portanti inesistenti né si ascolta la stessa cosa su due frequenze.
+        if cands:
+            real = self._verify(wc, fs, offs, bws, chans, cands, thr, now)
+            for k, ch, snr in cands:
+                if not real.get(k):
+                    self.sweep[ch.freq] = min(self.sweep.get(ch.freq, snr), thr - 1.0)
+                    continue
+                skipped = self.temp_skip.get(ch.freq, 0) > now
+                if self._needs_confirm(ch.bank) and now - self.dig_ok.get(ch.freq, 0) > 600:
+                    # digitale da confermare: nel registro solo dopo il sincronismo del decoder
+                    if ch.bank.get("listen") and not skipped and (best is None or snr > best[0]):
+                        best = (snr, ch, None)
+                    continue
+                sid, new = self.store.log_hit(ch.freq, ch.bank["name"], snr, now, scfg["session_gap_s"])
+                if new:
+                    self.ev.emit({"t": "hit", "id": sid, "freq": ch.freq, "bank": ch.bank["name"],
+                                  "snr": round(snr, 1), "ts": now})
+                if ch.bank.get("listen") and not skipped and (best is None or snr > best[0]):
+                    best = (snr, ch, sid)
+
+        self.win += 1
+        if self.win >= len(self.plan):
+            self.win = 0
+            self.sweep_count += 1
+        # panoramica: anche a passata non finita (ogni ~1,5 s), così il grafico compare subito
+        if self.sweep and now - self._last_sweep > 1.5:
+            self._last_sweep = now
+            self._emit_sweep(thr)
+        self._emit_status(scan_freq=wc)
+        if best:
+            self._start_hold(*best)
+
+    @staticmethod
+    def _near(chans, k):
+        """Indici dei canali entro la larghezza di canale (la maggiore dei due) da chans[k]."""
+        f, out = chans[k].freq, []
+        for step in (-1, 1):
+            j = k + step
+            while 0 <= j < len(chans) and abs(chans[j].freq - f) <= max(chans[k].bw, chans[j].bw):
+                out.append(j)
+                j += step
+        return out
+
+    def _measure(self, fs, offs, bws, peak):
+        """Una lettura di scansione: SNR dei canali (media sui 48 ms e pezzo da 8 ms più forte)."""
+        if self._read(SCAN_SETTLE) is None:
+            return None
+        x = self._read(SCAN_BLOCK)
+        if x is None:
+            return None
+        segs = dsp.psd_segments(x, SCAN_NFFT, SCAN_SEGS)
+        p = dsp.patch_dc(segs.mean(axis=0))
+        floor = dsp.noise_floor(p)
+        snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=peak)
+        burst = np.max([dsp.channels_snr(dsp.patch_dc(sg), fs, offs, bws, floor, peak=peak) for sg in segs], axis=0)
+        return np.maximum(snrs, burst - 2.0)
+
+    def _verify(self, wc, fs, offs, bws, chans, cands, thr, now):
+        """Conferma dei candidati con una seconda lettura a sintonia spostata. Esito in cache per 5 s."""
+        cache = self._verified
+        for f in [f for f, (t, _ok) in cache.items() if now - t > 5.0]:
+            del cache[f]
+        res, todo = {}, []
+        for k, ch, _snr in cands:
+            if ch.freq in cache:
+                res[k] = cache[ch.freq][1]
+            else:
+                todo.append(k)
+        usable = fs * 0.375 - 10_000
+        for sign in (1, -1):
+            group = [k for k in todo if (offs[k] > 0) == (sign > 0) and k not in res]
+            if not group:
+                continue
+            for frac in (0.30, 0.22):
+                delta = sign * fs * frac
+                o2 = [offs[k] - delta for k in group]
+                if all(abs(o) <= usable and abs(o) >= 2 * bws[k] for o, k in zip(o2, group)):
+                    break
+            self.sdr.center_freq = int(wc + delta)
+            snr2 = self._measure(fs, o2, [bws[k] for k in group],
+                                 [chans[k].bank.get("mode") == "AM" for k in group])
+            for i, k in enumerate(group):
+                ok = snr2 is not None and float(snr2[i]) >= thr - 3.0
+                res[k] = ok
+                cache[chans[k].freq] = (now, ok)
+        return res
+
+    # --- hold: ascolto automatico su un segnale trovato -------------------
+    # --- scansione delle memorie -------------------------------------------
+    def _memscan_list(self):
+        """Memorie da scorrere, in ordine alfabetico, senza quelle escluse dalla scansione."""
+        return sorted((m for m in self.cfg.section("memories") if m.get("scan", True)),
+                      key=lambda m: (str(m.get("name", "")).casefold(), float(m.get("freq_mhz", 0))))
+
+    def _start_memscan(self):
+        mems = self._memscan_list()
+        if not mems:
+            self._error("Nessuna memoria da scansionare: sono tutte escluse o non ce ne sono.")
+            return
+        if not self._open():
+            return
+        self.want_scan = False
+        if self.hold:
+            self._end_hold(resume=False)
+        self._stop_listen()
+        self.mscan = {"list": mems, "i": -1, "cur": None, "paused": False, "skip": False}
+        self.state = "memscan"
+        self._memscan_next(time.time())
+
+    def _memscan_next(self, now):
+        ms = self.mscan
+        # l'elenco si rilegge a ogni passo: una memoria esclusa o aggiunta conta subito
+        cur_id = ms["cur"]["id"] if ms.get("cur") else None
+        fresh = self._memscan_list()
+        if fresh:
+            ids = [m["id"] for m in fresh]
+            if cur_id in ids:
+                ms["i"] = ids.index(cur_id)
+            elif cur_id is not None:
+                # la memoria corrente è stata esclusa: riparte dalla prima che la segue in ordine
+                key = (str(ms["cur"].get("name", "")).casefold(), float(ms["cur"].get("freq_mhz", 0)))
+                after = [i for i, m in enumerate(fresh)
+                         if (str(m.get("name", "")).casefold(), float(m.get("freq_mhz", 0))) > key]
+                ms["i"] = (after[0] if after else 0) - 1
+            ms["list"] = fresh
+        ms["i"] = (ms["i"] + 1) % len(ms["list"])
+        m = ms["cur"] = ms["list"][ms["i"]]
+        ms.update(t0=now, sig_start=None, last_open=None, sid=None, touch=0.0, skip=False, mode=None)
+        self._setup_listen(int(round(float(m["freq_mhz"]) * 1e6)), m.get("mode", "FM"),
+                           float(m.get("bw_khz", 12.5)) * 1000)
+
+    def _memscan_step(self):
+        ms, c = self.mscan, self.chain
+        if not ms or c is None:
+            return
+        now = time.time()
+        cfg = self.cfg.section("memscan")
+        dwell, resume = float(cfg.get("dwell_s", 30) or 0), float(cfg.get("resume_s", 3) or 0)
+        if getattr(c, "is_open", False):
+            if ms["sig_start"] is None:
+                ms["sig_start"] = now
+            ms["last_open"] = now
+            if now - ms["touch"] > 1.0:     # nel registro, come le soste dello scanner
+                ms["touch"] = now
+                sid, _ = self.store.log_hit(c.freq, "Memorie", c.last_snr, now, 8.0)
+                if sid != ms["sid"]:
+                    ms["sid"] = sid
+                    self.store.set_info(sid, listened=True)
+            det = getattr(c, "last_detected", None)
+            if det and det != ms["mode"] and ms["sid"]:
+                ms["mode"] = det
+                self.store.set_info(ms["sid"], mode=det)
+        if ms["skip"]:
+            self._memscan_next(now)
+        elif ms["paused"]:
+            return
+        elif ms["sig_start"] is None:
+            # niente segnale: breve ascolto (più lungo nei modi digitali) e si passa oltre
+            if now - ms["t0"] > (0.5 if c.mode in ANALOG else 0.8):
+                self._memscan_next(now)
+        elif now - ms["last_open"] > resume or (dwell > 0 and now - ms["sig_start"] > dwell):
+            self._memscan_next(now)
+
+    def _emit_sweep(self, thr):
+        items = sorted(self.sweep.items())
+        # tratti del grafico per banco: [nome, primo indice, numero di canali]; se due banchi si
+        # sovrappongono (es. Air Mil fino a 400 e UHF da 380) il primo finisce dove inizia il secondo
+        first = {}
+        for i, (f, _) in enumerate(items):
+            first.setdefault(self.sweep_bank.get(f, ""), i)
+        starts = sorted((i, name) for name, i in first.items())
+        banks = [[name, i, (starts[k + 1][0] if k + 1 < len(starts) else len(items)) - i]
+                 for k, (i, name) in enumerate(starts)]
+        msg = {"t": "sweep", "freqs": [f for f, _ in items], "banks": banks,
+               "snr": [round(v, 1) for _, v in items], "thr": thr,
+               "count": max(1, self.sweep_count + (1 if self.win else 0))}
+        self.last_sweep_msg = msg       # inviata anche ai browser che si collegano dopo
+        self.ev.emit(msg)
+
+    def _needs_confirm(self, bank):
+        """Banchi digitali (DMR, NXDN, D-STAR...): un segnale vale solo se il decoder ne trova il
+        sincronismo. In AUTO solo con l'opzione «solo digitali confermati»."""
+        m = bank.get("mode")
+        if m in ("FM", "AM", "APRS") or bank.get("prio"):
+            return False
+        if m == "AUTO":
+            return bool(self.cfg.section("scan").get("digital_only", False))
+        return True
+
+    def _confirm_hold(self, now):
+        h = self.hold
+        if not h or not h.get("pending"):
+            return
+        ch = h["ch"]
+        sid, new = self.store.log_hit(ch.freq, ch.bank["name"], h["snr"], h["start"],
+                                      self.cfg.section("scan")["session_gap_s"])
+        h["sid"], h["pending"] = sid, False
+        self.dig_ok[ch.freq] = now
+        self.store.set_info(sid, listened=True)
+        if new:
+            self.ev.emit({"t": "hit", "id": sid, "freq": ch.freq, "bank": ch.bank["name"],
+                          "snr": round(h["snr"], 1), "ts": h["start"]})
+
+    def _start_hold(self, snr, ch, sid):
+        now = time.time()
+        self.hold = {"ch": ch, "sid": sid, "start": now, "last": now, "skip": False, "snr": snr,
+                     "info_ver": -1, "mode": None, "touch": 0.0, "reason": None,
+                     "pending": sid is None and self._needs_confirm(ch.bank)}
+        self._setup_listen(ch.freq, ch.bank["mode"], ch.bw)
+        self.state = "hold"
+        if sid is not None:
+            self.store.set_info(sid, listened=True)
+        self.ev.emit({"t": "hold", "freq": ch.freq, "bank": ch.bank["name"], "snr": round(snr, 1)})
+
+    def _hold_step(self, now, snr, thr, detected):
+        h = self.hold
+        ch = h["ch"]
+        scfg = self.cfg.section("scan")
+        if h.get("pending"):
+            if self.decoder.recent_sync(1.5) or self.decoder.calls:
+                self._confirm_hold(now)             # sincronismo trovato: segnale digitale vero
+            elif now - h["start"] > max(8.0, float(scfg.get("confirm_s", 8.0))):
+                # nessun sincronismo: immagine, trabocco, spuria o segnale non decodificabile.
+                # Non entra nel registro e non si riprova per qualche minuto
+                self.temp_skip[ch.freq] = now + float(scfg.get("ghost_skip_s", 180.0))
+                self._end_hold()
+                return
+            else:
+                return
+        # segnale presente: sopra soglia oppure il decoder sta ancora agganciando un digitale
+        # (nelle evanescenze il livello scende ma la chiamata continua: non si salta via a metà)
+        if snr >= thr - 3.0 or self.decoder.recent_sync(1.0) or self.decoder.calls:
+            h["last"] = now
+            if now - h["touch"] > 1.0:
+                h["touch"] = now
+                self.store.touch(ch.freq, snr, now)
+        if detected and detected != h["mode"]:
+            h["mode"] = detected
+            self.store.set_info(h["sid"], mode=detected)
+        if self.decoder.running and self.decoder.info_ver != h["info_ver"]:
+            h["info_ver"] = self.decoder.info_ver
+            info = dict(self.decoder.info)
+            if info:
+                self.store.set_info(h["sid"], info=info)
+        if (not ch.bank.get("prio") and not h.get("paused") and self._prio_due(now)
+                and (scfg.get("priority_in_hold") or now - h["last"] >= 0.8)):
+            # a squelch chiuso (tra un passaggio e l'altro) il controllo non si sente
+            hit = self._prio_probe(int(scfg["sample_rate"]), exclude=ch.freq)
+            if hit:
+                self._end_hold()
+                self._start_prio_hold(*hit)
+                return
+            self._listen_retune()
+        if h["skip"]:
+            self.temp_skip[ch.freq] = now + float(scfg["skip_s"])
+            self._end_hold()
+        elif h.get("paused"):
+            h["last"] = now                 # in pausa: resta su questa frequenza finché non si riprende
+        elif now - h["start"] > float(scfg["max_hold_s"]):
+            self.temp_skip[ch.freq] = now + float(scfg["skip_s"])
+            self._end_hold()
+        elif now - h["last"] > float(scfg["hang_s"]):
+            self._end_hold()
+
+    # --- memorie prioritarie ---------------------------------------------------
+    def _prio_channels(self):
+        out = []
+        for m in self.cfg.section("memories"):
+            if m.get("priority"):
+                bank = {"name": "⚑ " + m["name"], "mode": m["mode"], "listen": True, "prio": True,
+                        "sq": None if m.get("auto_squelch") else float(m.get("squelch_db", 8.0))}
+                out.append(Channel(int(round(m["freq_mhz"] * 1e6)), float(m["bw_khz"]) * 1000, bank))
+        return out
+
+    def _prio_due(self, now):
+        scfg = self.cfg.section("scan")
+        if not scfg.get("priority", True) or now < self.prio_next:
+            return False
+        self.prio_next = now + max(0.5, float(scfg.get("priority_s", 2.0)))
+        return any(m.get("priority") for m in self.cfg.section("memories"))
+
+    def _prio_probe(self, fs, exclude=None):
+        """Controlla velocemente le memorie prioritarie. Restituisce (snr, canale) della più forte
+        attiva, oppure None. Le frequenze vicine si misurano con una sola sintonia."""
+        chans = [c for c in self._prio_channels() if c.freq != exclude
+                 and self.temp_skip.get(c.freq, 0) <= time.time()]
+        if not chans:
+            return None
+        self._set_fs(fs)
+        thr = float(self.cfg.section("scan")["threshold_db"])
+        best = None
+        for wc, wch, offs, bws in build_windows(chans, fs):
+            self.sdr.center_freq = wc
+            if self._read(SCAN_SETTLE) is None:
+                return None
+            x = self._read(SCAN_BLOCK)
+            if x is None:
+                return None
+            p = dsp.patch_dc(dsp.psd(x, SCAN_NFFT))
+            floor = dsp.noise_floor(p)
+            snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=[c.bank["mode"] == "AM" for c in wch])
+            for c, snr in zip(wch, snrs):
+                snr = float(snr)
+                lim = c.bank["sq"] if c.bank["sq"] is not None else thr
+                if snr >= max(lim, 3.0) and (best is None or snr > best[0]):
+                    best = (snr, c)
+        return best
+
+    def _listen_retune(self):
+        """Dopo un controllo delle prioritarie torna alla frequenza che si stava ascoltando."""
+        c = self.chain
+        if c is None or self.sdr is None:
+            return
+        self._set_fs(LISTEN_FS)
+        self.sdr.center_freq = c.freq + c.offset
+        self._async_flush()
+
+    def _start_prio_hold(self, snr, ch):
+        now = time.time()
+        sid, _new = self.store.log_hit(ch.freq, ch.bank["name"], snr, now,
+                                       self.cfg.section("scan")["session_gap_s"])
+        self.ev.emit({"t": "info", "msg": f"Priorità: {ch.bank['name'][2:]} ({ch.freq / 1e6:.4f} MHz) attiva"})
+        self._start_hold(snr, ch, sid)
+
+    def _end_hold(self, resume=True):
+        self._stop_listen()
+        self.hold = None
+        if resume:
+            self.state = "scan"
+            self.ev.emit({"t": "resume"})
+        # pulizia dei salti scaduti
+        now = time.time()
+        self.temp_skip = {f: t for f, t in self.temp_skip.items() if t > now}
+
+    # --- stato verso l'interfaccia ---------------------------------------
+    def _emit_status(self, force=False, snr=None, open_=None, detected=None, scan_freq=None):
+        now = time.time()
+        if not force and now - self._last_status < 0.2:
+            return
+        self._last_status = now
+        s = {"t": "status", "state": self.state, "sweeps": self.sweep_count,
+             "device": self.sdr is not None, "sim": self.sim,
+             "autoscan": bool(self.cfg.section("general").get("autoscan")),
+             "waiting": self.want_scan and self.state == "idle"}
+        if self.chain is not None:
+            s.update(freq=self.chain.freq, mode=self.chain.mode, bw=self.chain.bw)
+        if snr is not None:
+            s.update(snr=round(snr, 1), open=bool(open_), detected=detected)
+            if self.chain is not None and self.chain.lvl is not None:
+                s["dbfs"] = round(self.chain.lvl, 1)
+                if getattr(self, "_gain_db", None) is not None:
+                    dbm = self.chain.lvl - self._gain_db + self._lvl_cal
+                    s.update(dbm=round(dbm), s_unit=dsp.s_unit(dbm), dbm_cal=self._lvl_ok)
+        if self.chain is not None:
+            s["sq_auto"] = self.chain.sq
+            if self._afc_on(self.chain):
+                s["afc_hz"] = round(self.chain.afc)
+        if self.afc_ppm is not None:
+            s["afc_ppm"] = round(self.afc_ppm, 1)
+            s["ppm"] = getattr(self, "_applied_ppm", 0)
+        if scan_freq is not None:
+            s["scan_freq"] = scan_freq
+        if self.state == "memscan" and self.mscan and self.mscan.get("cur"):
+            ms = self.mscan
+            s["memscan"] = {"name": ms["cur"].get("name", ""), "i": ms["i"] + 1, "n": len(ms["list"]),
+                            "paused": bool(ms.get("paused"))}
+            s["bank"] = "Memorie"
+        if self.hold:
+            s.update(bank=self.hold["ch"].bank["name"], hold_s=round(now - self.hold["start"], 1),
+                     paused=bool(self.hold.get("paused")), confirming=bool(self.hold.get("pending")))
+        if self.decoder.running:
+            s["decoder"] = self.decoder.snapshot()
+        if self.chain is not None:
+            s["eff_mode"] = self.chain.eff_mode
+            s["calls"] = self._active_calls(now)
+        s["skipped"] = sorted(f for f, t in self.temp_skip.items() if t > now)
+        if self.sim and self.sdr is not None:
+            s["sim_lost_s"] = round(getattr(self.sdr, "lost_s", 0.0), 2)
+        if self.async_drops:
+            s["async_drops"] = self.async_drops
+        if self.state == "acars":
+            s["acars"] = self.acars.snapshot()
+        if self.state == "adsb":
+            s["adsb"] = self.adsb.status()
+        if self.state == "sonde" and self.sonde is not None:
+            s["sonde"] = {"running": self.sonde.running(), "count": len(self.sonde.sondes)}
+        if self.state == "dab":
+            s["dab"] = self.dab.snapshot()
+        self.status = s
+        self.ev.emit(s)

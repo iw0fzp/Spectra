@@ -1,0 +1,145 @@
+"""Chiavetta simulata: rumore + portanti FM intermittenti, per provare l'interfaccia
+senza hardware (avvio con --sim)."""
+import os
+import time
+
+import numpy as np
+
+# (frequenza Hz, ampiezza, periodo s, frazione attiva, tono audio Hz); tono negativo = AM
+CARRIERS = [
+    (119_250_000, 1.0, 18.0, 0.5, -700.0),
+    (145_512_500, 0.8, 20.0, 0.5, 800.0),
+    (145_600_000, 0.35, 35.0, 0.3, 1200.0),
+    (430_975_000, 1.0, 25.0, 0.4, 600.0),
+    (433_500_000, 0.6, 15.0, 0.6, 1000.0),
+    (446_031_250, 0.9, 30.0, 0.35, 900.0),
+    (144_800_000, 0.8, 1e9, 1.0, "APRS"),     # APRS 1200 baud (audio di prova creato con gen_packets)
+]
+
+
+def _aprs_audio():
+    """Audio AFSK di prova a 48 kHz (pacchetti di gen_packets di Dire Wolf intervallati da silenzio)."""
+    import shutil
+    import subprocess
+    import tempfile
+    if not shutil.which("gen_packets"):
+        return None
+    with tempfile.TemporaryDirectory() as d:
+        txt, wav = os.path.join(d, "p.txt"), os.path.join(d, "p.wav")
+        with open(txt, "w") as f:
+            f.write("IW0FZP-9>APDR16,WIDE1-1:=4224.50N/01258.10E>Prova Spectra/A=001300\n"
+                    "IR0DGR>APRS,WIDE2-1:!4227.10N/01300.20E#Digi di prova\n"
+                    "IZ0AAA-7>T2SP0W,WIDE1-1:`(_fn\"Oj/]=\n"
+                    "IZ0BBB>APRS::IW0FZP   :Ciao da Spectra{7\n")
+        try:
+            subprocess.run(["gen_packets", "-r", "48000", "-o", wav, txt], check=True, capture_output=True, timeout=20)
+            raw = open(wav, "rb").read()[44:]
+        except (OSError, subprocess.SubprocessError):
+            return None
+    a = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+    gap = np.zeros(48000 * 4, dtype=np.float32)
+    return np.concatenate([a, gap])
+
+
+# multiplex DAB simulati: (frequenza Hz, ampiezza)
+DAB = [(227_360_000, 2.0)]
+
+
+class SimSDR:
+    valid_gains_db = [0.0, 9.0, 19.7, 29.7, 38.6, 49.6]
+
+    def __init__(self):
+        self.sample_rate = 2_048_000
+        self.center_freq = 145_000_000
+        self.gain = "auto"
+        self.freq_correction = 0
+        # errore del quarzo simulato (ppm), per provare la calibrazione
+        self.ppm_error = float(os.environ.get("SPECTRA_SIM_PPM", "0"))
+        self._t = 0.0
+        self._wall = None
+        self.lost_s = 0.0           # campioni persi tra due letture sincrone (come la chiavetta vera)
+        self._async = False
+        self._rng = np.random.default_rng()
+        self._aprs = None
+
+    def read_samples(self, n):
+        fs = float(self.sample_rate)
+        # ritmo reale
+        now = time.monotonic()
+        if self._wall is None:
+            self._wall = now
+        elif not self._async and now > self._wall + 0.002:
+            # lettura sincrona: ciò che arriva mentre il programma elabora va perso
+            gap = now - self._wall
+            self._t += gap
+            self.lost_s += gap
+            self._wall = now
+        self._wall += n / fs
+        if self._wall > now:
+            time.sleep(self._wall - now)
+        else:
+            self._wall = now
+        t = self._t + np.arange(n) / fs
+        # densità di rumore costante al variare del sample rate, come in una chiavetta reale
+        sigma = 0.7071 * np.sqrt(fs / 2_048_000)
+        x = (self._rng.standard_normal(n) + 1j * self._rng.standard_normal(n)) * sigma
+        wall = time.time()
+        for f, amp, period, duty, tone in CARRIERS:
+            df = f - self.center_freq + f * (float(self.freq_correction) - self.ppm_error) * 1e-6
+            if abs(df) > fs * 0.45:
+                continue
+            if (wall % period) / period > duty:
+                continue
+            if tone == "APRS":
+                if self._aprs is None:
+                    self._aprs = _aprs_audio()
+                    self._aprs_ph = 0.0
+                if self._aprs is None or len(self._aprs) == 0:
+                    continue
+                L = len(self._aprs)
+                idx = (np.floor(t * 48000).astype(np.int64)) % L
+                inst = 2 * np.pi * (df + 3000.0 * self._aprs[idx] / max(1e-6, float(np.abs(self._aprs).max()))) / fs
+                ph = self._aprs_ph + np.cumsum(inst)
+                self._aprs_ph = float(ph[-1] % (2 * np.pi))
+                x += amp * np.exp(1j * ph)
+                continue
+            if tone < 0:   # AM al 70%
+                x += amp * (1 + 0.7 * np.sin(2 * np.pi * -tone * t)) * np.exp(2j * np.pi * df * t)
+                continue
+            beta = 2500.0 / tone
+            ph = 2 * np.pi * df * t + beta * np.sin(2 * np.pi * tone * t)
+            x += amp * np.exp(1j * ph)
+        for f, amp in DAB:
+            df = f - self.center_freq
+            if abs(df) > fs * 0.5 + 768000:
+                continue
+            X = np.fft.fft(self._rng.standard_normal(n) + 1j * self._rng.standard_normal(n))
+            fr = np.fft.fftfreq(n, 1.0 / fs)
+            X[np.abs(fr - df) > 768000] = 0
+            x += amp * np.sqrt(fs / 1536000.0) * 0.7071 * np.fft.ifft(X)
+        self._t += n / fs
+        return x.astype(np.complex64)
+
+    def read_bytes(self, nbytes):
+        """Come librtlsdr: campioni I/Q interleaved a 8 bit senza segno (cu8)."""
+        x = self.read_samples(nbytes // 2) / 3.0
+        iq = np.empty(len(x) * 2, dtype=np.float32)
+        iq[0::2], iq[1::2] = x.real, x.imag
+        return np.clip(iq * 127.5 + 127.5, 0, 255).astype(np.uint8).tobytes()
+
+    def read_bytes_async(self, callback, num_bytes=1024, context=None):
+        self._async = True
+        self._cancel = False
+        self._wall = None
+        try:
+            while not self._cancel:
+                callback(self.read_bytes(num_bytes), context)
+        finally:
+            self._async = False
+            self._wall = None
+
+    def cancel_read_async(self):
+        self._cancel = True
+
+    def close(self):
+        self._cancel = True

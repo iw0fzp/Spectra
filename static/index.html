@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spectra</title>
+<link rel="icon" type="image/svg+xml" href="/static/icon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<meta name="theme-color" content="#171b1e">
+<meta name="apple-mobile-web-app-title" content="Spectra">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.12</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="hbar">
+  <div id="badge" class="badge idle">FERMO</div>
+  <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
+  <div id="healthBadge" class="badge health" hidden role="button" tabindex="0"><span class="t"></span><span class="s"></span></div>
+  <div id="autoBadge" class="badge auto" title="Avvio automatico della scansione attivo" hidden><span class="t">AVVIO AUTOMATICO</span><span class="s">AUTO</span></div>
+  <div class="spacer"></div>
+  <button id="btnAudio" class="ghost" title="Il browser richiede un clic per attivare l'audio">🔇<span class="t"> Audio spento</span></button>
+  <input id="vol" type="range" min="0" max="2" step="0.05" value="1" title="Volume">
+  </div>
+</header>
+
+<section class="display">
+  <div class="disp-main">
+    <div id="dFreq" class="freq">---.-----</div>
+    <div class="unit">MHz</div>
+    <div id="dMemName" class="memname" hidden></div>
+  </div>
+  <div class="disp-side">
+    <div><span class="lbl">Modo</span> <b id="dMode">-</b></div>
+    <div><span class="lbl">Rilevato</span> <b id="dDet">-</b></div>
+    <div><span class="lbl">Banco</span> <b id="dBank">-</b></div>
+    <div class="smeter" title="S-meter">
+      <canvas id="sMeter"></canvas>
+      <div class="sread"><b id="sVal">-</b><span id="dSnr">SNR -</span></div>
+    </div>
+  </div>
+  <div id="dCalls" class="calls"></div>
+  <div id="dInfo" class="info">&nbsp;</div>
+  <div id="afcSug" class="row" hidden><span id="afcSugTxt" class="muted"></span> <button id="btnAfcApply">Applica</button></div>
+  <div class="disp-btns">
+    <button id="btnPause" disabled title="Pausa: resta sulla frequenza attuale (o ferma la scansione dov'è); Riprendi: continua da lì">⏸ Pausa</button>
+    <button id="btnSkip" disabled>⏭ Salta</button>
+    <button id="btnLock" disabled title="Escludi questa frequenza dalla scansione">⛔ Escludi</button>
+    <button id="btnStop" class="danger">■ Stop</button>
+  </div>
+</section>
+
+<canvas id="canvas" height="170"></canvas>
+<div id="canvasLbl" class="canvas-lbl">&nbsp;</div>
+
+<nav class="tabs" id="mainTabs">
+  <button data-tab="tListen" class="active">Ascolto</button>
+  <button data-tab="tScan">Scanner</button>
+  <button data-tab="tLog">Registro</button>
+  <button data-tab="tMem">Memorie</button>
+  <button data-tab="tSet" title="Impostazioni"><span class="t">Impostazioni</span><span class="s" aria-hidden="true">⚙</span></button>
+  <button id="tabMore" class="more" aria-expanded="false">Altro ▾</button>
+</nav>
+<nav class="tabs subtabs" id="subTabs" hidden>
+  <button data-tab="tAlias">Alias e ID</button>
+  <button data-tab="tAcars">ACARS</button>
+  <button data-tab="tDab">DAB</button>
+  <button data-tab="tAdsb">ADS-B</button>
+  <button data-tab="tSat">Satelliti</button>
+  <button data-tab="tAprs">APRS</button>
+  <button data-tab="tSonde">Radiosonde</button>
+  <button data-tab="tDec">Decoder</button>
+</nav>
+
+<!-- ASCOLTO -->
+<section id="tListen" class="tab active">
+  <div class="row">
+    <label>Frequenza (MHz)<input id="lFreq" class="fqin" type="text" inputmode="decimal" autocomplete="off" value="145.50000"></label>
+    <label>Modo<select id="lMode"></select></label>
+    <label>Banda<select id="lBw">
+      <option value="6.25">6,25 kHz (NXDN48)</option>
+      <option value="8">8 kHz (AM aeronautica)</option>
+      <option value="12.5" selected>12,5 kHz</option>
+      <option value="25">25 kHz</option>
+    </select></label>
+    <button id="btnListen" class="primary">▶ Ascolta</button>
+    <button id="btnMemSave" title="Salva frequenza, modo, banda, squelch e slot DMR con un nome">★ Memorizza</button>
+  </div>
+  <div class="row">
+    <button class="step" data-step="-25">−25k</button>
+    <button class="step" data-step="-12.5">−12,5k</button>
+    <button class="step" data-step="12.5">+12,5k</button>
+    <button class="step" data-step="25">+25k</button>
+    <label class="inline">Squelch <input id="lSq" type="range" min="0" max="30" step="0.5"> <span id="lSqV"></span> dB</label>
+    <label class="check" title="La soglia si regola da sola: impara il rumore del canale e si tiene qualche dB sopra"><input id="lSqAuto" type="checkbox"> Automatico</label>
+    <label class="inline">Audio DMR <select id="lSlot"><option value="both">entrambi gli slot</option><option value="1">solo TS1 / D1</option><option value="2">solo TS2 / D2</option></select></label>
+  </div>
+  <p class="hint">DMR: traffico via ripetitore. DMR diretto/DCDM: simplex tra radio, anche con i due slot attivi (Dual Capacity Direct Mode), mostrati come D1 e D2.</p>
+  <p class="hint">AM: banda aeronautica civile (118-137 MHz, canali da 8,33 kHz) e militare (225-400 MHz).</p>
+  <p class="hint">FM: audio analogico demodulato nel Raspberry. DMR, D-STAR, YSF, M17, NXDN, dPMR: audio decodificato da dsd-fme.
+  AUTO: riconosce il modo ogni volta dal segnale: prova prima DMR, YSF e P25 (dsd-fme -ft), dopo 3 secondi D-STAR e NXDN (-fa); se non trova sincronismi digitali fa sentire l'FM e dopo circa 6 secondi segna la sessione come «FM o non riconosciuto».</p>
+  <h3>Ultime chiamate</h3>
+  <ul id="liveCalls" class="live"><li class="muted">nessuna</li></ul>
+
+  <div class="box">
+    <h3>Flusso MP3 per altre app</h3>
+    <p class="hint">Lo stesso audio che senti qui, come flusso MP3 da aprire in VLC, nelle app radio del telefono, in un lettore di rete o in un altro programma. I lettori che lo supportano mostrano nel titolo frequenza, modo, talkgroup e nominativo. Quando lo squelch è chiuso trasmette silenzio, così la connessione resta aperta. Per il DAB ogni programma ha già il suo flusso MP3 (indirizzo nella scheda DAB).</p>
+    <div class="row">
+      <code id="stUrl" class="mono" style="font-size:15px;padding:6px 10px">-</code>
+      <button id="btnStCopy">Copia indirizzo</button>
+      <a class="f" id="stM3u" href="/stream.m3u">Scarica playlist .m3u</a>
+    </div>
+    <div class="row">
+      <label class="check"><input id="stOn" type="checkbox"> Flusso attivo</label>
+      <label>Qualità<select id="stBr"><option value="16">16 kbit/s</option><option value="24">24 kbit/s</option><option value="32">32 kbit/s (consigliata)</option><option value="48">48 kbit/s</option><option value="64">64 kbit/s</option></select></label>
+      <span id="stStatus" class="muted"></span>
+    </div>
+  </div>
+
+  <div class="box">
+    <h3>Registrazione IQ (segnale grezzo)</h3>
+    <p class="hint">Salva il segnale così come arriva dalla chiavetta, per analizzarlo dopo (formato SigMF a 8 bit, leggibile da inspectrum, GNU Radio, SDR++ e strumenti simili) o per mettere a punto nuovi decoder. Durante la registrazione ascolto, scansione o ACARS si fermano e poi riprendono. I file vanno sulla chiavetta dati.</p>
+    <div class="row">
+      <label>Frequenza (MHz)<input id="iqFreq" class="fqin" type="text" inputmode="decimal" autocomplete="off" style="width:140px"></label>
+      <label>Larghezza<select id="iqRate"><option value="240000">240 kHz (0,5 MB/s)</option><option value="1024000">1 MHz (2 MB/s)</option><option value="2048000">2 MHz (4 MB/s)</option></select></label>
+      <label>Durata<select id="iqSec"><option value="3">3 s (spettro per l'analisi)</option><option value="5">5 s</option><option value="10">10 s</option><option value="30">30 s</option><option value="60" selected>1 min</option><option value="120">2 min</option><option value="300">5 min</option></select></label>
+      <label>Nota<input id="iqLabel" placeholder="ripetitore" maxlength="40"></label>
+      <button id="btnIq" class="primary">● Registra</button>
+      <button id="btnIqStop">Ferma</button>
+    </div>
+    <p id="iqStatus" class="mono">&nbsp;</p>
+    <div class="tablewrap"><table class="grid" id="iqTable">
+      <thead><tr><th>Data</th><th>Frequenza</th><th>Larghezza</th><th>Durata</th><th>Dimensione</th><th>Nota</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </div>
+</section>
+
+<!-- SCANNER -->
+<section id="tScan" class="tab">
+  <div class="row">
+    <button id="btnScan" class="primary">▶ Avvia scansione</button>
+    <label class="check toggle" title="Spuntata: la scansione salta le frequenze che hai già nelle memorie (le prioritarie restano controllate). Tolta: le cerca come tutte le altre"><input id="skipMem" type="checkbox"> Escludi le frequenze memorizzate</label>
+    <label class="check toggle" title="Spuntata: nei banchi in AUTO conta solo un segnale di cui il decoder trova il sincronismo digitale (DMR, NXDN, D-STAR...); gli analogici si ignorano. Nei banchi con un modo digitale (per esempio DMR) la conferma c'è sempre"><input id="digOnly" type="checkbox"> Solo digitali confermati</label>
+    <label class="check toggle" title="Quando il Raspberry si accende o Spectra si riavvia, la scansione parte da sola e registra le frequenze ricevute"><input id="autoScan" type="checkbox"> Avvio automatico</label>
+    <label class="inline">Soglia <span class="muted">(consigliata 10-12 dB)</span> <input id="sThr" type="range" min="3" max="30" step="0.5"> <span id="sThrV"></span> dB</label>
+    <span id="planInfo" class="muted"></span>
+  </div>
+  <div class="tablewrap"><table class="grid" id="bankTable">
+    <thead><tr><th>Attivo</th><th>Nome</th><th>Intervallo / frequenze</th><th>Passo</th><th>Banda</th><th>Modo</th><th>Ascolta</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+  <details id="bankFormBox">
+    <summary id="bankFormTitle">＋ Nuovo banco</summary>
+    <form id="bankForm" class="form">
+      <input type="hidden" name="id">
+      <label>Nome<input name="name" required maxlength="40"></label>
+      <label>Inizio (MHz)<input name="start_mhz" class="fqin" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>Fine (MHz)<input name="end_mhz" class="fqin" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label title="Per la banda aerea scrivi 8.33: Spectra usa il passo esatto di 25/3 kHz (8,3333...)">Passo (kHz)<input name="step_khz" type="number" step="0.001" value="12.5"></label>
+      <label>Banda<select name="bw_khz">
+        <option value="6.25">6,25 kHz (NXDN48)</option>
+        <option value="8">8 kHz (AM aeronautica)</option>
+        <option value="12.5" selected>12,5 kHz</option>
+        <option value="25">25 kHz</option>
+      </select></label>
+      <label>Modo<select name="mode"></select></label>
+      <label class="wide">Frequenze singole (MHz, separate da virgola, in aggiunta o in alternativa all'intervallo)
+        <input name="freqs" placeholder="145.6125, 145.7375, 430.9750"></label>
+      <label class="check"><input type="checkbox" name="enabled" checked> Attivo</label>
+      <label class="check"><input type="checkbox" name="listen" checked> Fermati ad ascoltare quando trova un segnale</label>
+      <div class="wide">
+        <button type="submit" class="primary">Salva banco</button>
+        <button type="button" id="bankCancel">Annulla</button>
+      </div>
+    </form>
+  </details>
+  <div class="cols">
+    <div>
+      <h3>Ultime rilevazioni</h3>
+      <ul id="liveHits" class="live"></ul>
+    </div>
+    <div>
+      <h3>Frequenze escluse <small>(lockout)</small></h3>
+      <ul id="lockList" class="live"></ul>
+      <div class="row"><input id="lockFreq" class="fqin" type="text" inputmode="decimal" autocomplete="off" placeholder="MHz"><button id="btnLockAdd">Escludi</button></div>
+      <h3>In pausa temporanea</h3>
+      <ul id="skipList" class="live"></ul>
+      <button id="btnClearSkip">Riattiva tutte</button>
+    </div>
+  </div>
+</section>
+
+<!-- REGISTRO -->
+<section id="tLog" class="tab">
+  <div class="row">
+    <label>Cerca<input id="fQ" placeholder="frequenza, TG, ID, nominativo" style="width:210px"></label>
+    <label>Banco<select id="fBank"><option value="">tutti</option></select></label>
+    <label>Periodo<select id="fHours">
+      <option value="1">ultima ora</option><option value="24" selected>24 ore</option>
+      <option value="168">7 giorni</option><option value="">tutto</option></select></label>
+    <label class="check"><input type="checkbox" id="fGroup"> Raggruppa per frequenza</label>
+    <button id="btnRefresh">Aggiorna</button>
+  </div>
+  <h3>Segnali ricevuti <small id="logTotal"></small></h3>
+  <div class="tablewrap"><table class="grid" id="logTable">
+    <thead></thead>
+    <tbody></tbody>
+  </table></div>
+  <div class="row" style="margin-top:12px">
+    <button id="btnCsv">Esporta CSV</button>
+    <button id="btnClear" class="danger">Svuota registro</button>
+    <span id="recUsage" class="muted"></span>
+  </div>
+</section>
+
+<!-- MEMORIE -->
+<section id="tMem" class="tab">
+  <div class="box">
+    <h3>Scansione delle memorie</h3>
+    <div class="row">
+      <button id="btnMsStart" class="primary">▶ Avvia scansione memorie</button>
+      <button id="btnMsStop" class="danger" disabled>■ Ferma</button>
+      <label>Sosta massima (s)<input id="msDwell" type="number" min="0" step="5" style="width:90px"></label>
+      <label>Ripresa dopo (s)<input id="msResume" type="number" min="0" step="0.5" style="width:90px"></label>
+    </div>
+    <p class="hint">Scorre le memorie in ordine alfabetico, ognuna con il suo modo, banda e squelch. Quando trova un segnale si ferma: riparte dopo il silenzio indicato in «Ripresa dopo», o al massimo dopo la «Sosta massima» (0 = resta finché il segnale dura). In alto Pausa e Salta funzionano come nello scanner.</p>
+    <p id="msStatus" class="mono">&nbsp;</p>
+  </div>
+  <div class="box">
+    <h3>⚑ Memorie prioritarie</h3>
+    <div class="row">
+      <label class="check"><input type="checkbox" id="prOn"> Durante la scansione controlla le memorie prioritarie</label>
+      <label>ogni (s)<input id="prEvery" type="number" min="0.5" max="30" step="0.5" style="width:80px"></label>
+      <label class="check"><input type="checkbox" id="prInHold"> anche mentre ascolta un altro segnale</label>
+    </div>
+    <p class="hint">Segna fino a 5 memorie con ⚑ nella tabella qui sotto. Mentre lo scanner gira, Spectra le controlla di continuo e, se una si attiva, ci salta sopra subito, anche se si era fermato su un altro segnale. Normalmente quel controllo avviene solo nelle pause del segnale che sta ascoltando, quindi non si sente. Con «anche mentre ascolta» è più pronto, ma a ogni controllo l'audio ha un buco di circa un decimo di secondo. Le chiamate prioritarie compaiono nel registro con il banco «⚑ nome della memoria».</p>
+    <p id="prStatus" class="mono muted"></p>
+  </div>
+  <form id="memForm" class="row box" hidden>
+    <input type="hidden" name="mid">
+    <label>Nome<input name="name" maxlength="40" placeholder="es. Ponte DMR Terminillo" style="width:220px"></label>
+    <label>Nota<input name="note" maxlength="80" placeholder="facoltativa" style="width:220px"></label>
+    <label class="check" id="memUpdRow" hidden><input type="checkbox" name="upd"> aggiorna anche frequenza e parametri con quelli attuali</label>
+    <span id="memParams" class="muted mono"></span>
+    <button type="submit" class="primary">Salva</button> <button type="button" id="btnMemCancel">Annulla</button>
+  </form>
+  <div>
+    <h3>Memorie <small id="memTotal"></small></h3>
+    <p class="hint">Un clic su ▶ richiama la memoria: frequenza, modo, banda, squelch e slot DMR tornano come li avevi salvati.</p>
+    <div class="tablewrap"><table class="grid" id="memTable"><thead><tr><th>Nome</th><th>Frequenza</th><th>Modo</th><th>Banda</th><th>Squelch</th><th>Slot DMR</th><th title="Memoria prioritaria">⚑</th><th title="Inclusa nella scansione delle memorie">Scansione</th><th></th></tr></thead><tbody></tbody></table></div>
+  </div>
+</section>
+
+<!-- ALIAS E ID -->
+<section id="tAlias" class="tab">
+  <div class="cols">
+    <div>
+      <h3>Alias di talkgroup e ID</h3>
+      <p class="hint">Dai un nome a talkgroup e ID radio. Con <b>Ignora</b> la chiamata non si ascolta, non si registra e lo scanner passa oltre.</p>
+      <form id="aliasForm" class="row">
+        <label>Tipo<select name="kind"><option value="tg">Talkgroup</option><option value="id">ID radio</option></select></label>
+        <label>Numero<input name="number" type="number" min="0" required style="width:110px"></label>
+        <label>Nome<input name="name" maxlength="40" placeholder="Ripetitore locale"></label>
+        <label class="check"><input type="checkbox" name="ignore"> Ignora</label>
+        <button type="submit" class="primary">Salva</button>
+      </form>
+      <div class="tablewrap"><table class="grid" id="aliasTable">
+        <thead><tr><th>Tipo</th><th>Numero</th><th>Nome</th><th>Ignora</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div class="row" style="margin-top:12px">
+        <button id="btnAliasCsv">Esporta CSV</button>
+        <input id="aliasFile" type="file" accept=".csv,.txt">
+        <label>Tipo predefinito<select id="aliasKind"><option value="tg">Talkgroup</option><option value="id">ID radio</option></select></label>
+        <label class="check"><input id="aliasReplace" type="checkbox"> Sostituisci tutti</label>
+        <button id="btnAliasImport">Importa</button>
+      </div>
+      <p class="hint">Formato compatibile con il <code>group.csv</code> di dsd-fme/dsd-neo: <code>id,mode,name</code> con mode A (consenti) o B (blocca = ignora); prima riga di intestazione.</p>
+    </div>
+    <div>
+      <h3>Database ID RadioID</h3>
+      <p class="hint">Per i DMR radioamatoriali mostra nominativo, nome e località di chi trasmette, come OpenWebRX e i dashboard Pi-Star. Il file viene scaricato dall'indirizzo qui sotto (circa 30 MB) e consultato in locale.</p>
+      <label>Indirizzo del database<input id="ridUrl" type="url" style="width:100%"></label>
+      <p id="ridStatus" class="mono">-</p>
+      <div class="row">
+        <button id="btnRidUpdate" class="primary">Scarica / aggiorna</button>
+        <label>Aggiorna ogni<select id="ridAuto"><option value="0">manuale</option><option value="7">7 giorni</option><option value="30">30 giorni</option></select></label>
+      </div>
+      <div class="row">
+        <label>Prova un ID<input id="ridTest" type="number" placeholder="2220001" style="width:130px"></label>
+        <button id="btnRidTest">Cerca</button>
+      </div>
+      <p id="ridResult" class="mono"></p>
+    </div>
+  </div>
+</section>
+
+<!-- ACARS -->
+<section id="tAdsb" class="tab">
+  <div class="row">
+    <button id="btnAdsb" class="primary">▶ Avvia ADS-B</button>
+    <label class="check"><input type="checkbox" id="adsbTrails" checked> Scie</label>
+  </div>
+  <p class="hint">Aerei in volo sopra di te, dai loro transponder ADS-B a 1090 MHz (readsb, solo ricezione). Mentre è attivo la chiavetta è occupata: ascolto e scansione si fermano. Per la portata conta l'antenna: un'antenna verticale corta (circa 6,9 cm, un quarto d'onda) all'aperto e in alto fa molta differenza rispetto all'antennina della chiavetta. Per la distanza Spectra usa la posizione della stazione (Altro → Radiosonde → Impostazioni). La mappa usa OpenStreetMap: serve Internet sul telefono o sul computer.</p>
+  <p id="adsbStatus" class="mono">-</p>
+  <div id="adsbMap"></div>
+  <h3>Aerei <small id="adsbCount"></small></h3>
+  <div class="tablewrap"><table class="grid" id="adsbTable"><thead><tr><th>Volo</th><th>Codice</th><th>Quota</th><th>Velocità</th><th>Rotta</th><th>Distanza</th><th>Squawk</th><th>Segnale</th><th>Visto</th></tr></thead><tbody></tbody></table></div>
+  <details><summary>Console readsb</summary><pre id="adsbLog" style="height:120px"></pre></details>
+</section>
+
+<section id="tSat" class="tab">
+  <div class="row">
+    <button id="btnSatUpd">↻ Aggiorna dati</button>
+    <label class="check"><input type="checkbox" id="satAuto"> Ascolto automatico dei passaggi dei preferiti</label>
+    <label>Elevazione minima (°)<input id="satMinEl" type="number" min="0" max="80" step="1" style="width:70px"></label>
+    <button id="btnSatStop" class="danger" hidden>■ Smetti di seguire</button>
+  </div>
+  <p class="hint">Previsione dei passaggi dei satelliti radioamatoriali sulla tua posizione, con la correzione automatica dell'effetto Doppler durante l'ascolto. Con «Ascolto automatico», quando inizia un passaggio di un satellite preferito (★) Spectra si sintonizza da solo e alla fine torna a quello che stava facendo (scansione compresa). Elenco dei satelliti attivi, orbite e frequenze dal progetto Ferrite (che li ricava da CelesTrak e SatNOGS), aggiornati da soli ogni giorno. Si ascoltano i satelliti in FM (ripetitori, ISS) e l'APRS; per i transponder SSB e la telemetria digitale servono altri programmi.</p>
+  <p id="satStatus" class="mono">-</p>
+  <div id="satTrack" class="sattrack" hidden></div>
+  <div class="cols">
+    <div>
+      <h3>Prossimi passaggi dei preferiti</h3>
+      <div class="tablewrap"><table class="grid" id="satPasses"><thead><tr><th>Satellite</th><th>Inizio</th><th>Durata</th><th>Elev. max</th><th>Da → a</th><th>Frequenza</th><th></th></tr></thead><tbody></tbody></table></div>
+    </div>
+    <div>
+      <h3 id="satPolarTitle">Traiettoria</h3>
+      <canvas id="satPolar" width="320" height="320"></canvas>
+      <p class="hint">Cielo visto dall'alto: il centro è lo zenit, il bordo l'orizzonte, il nord in alto. Clic su un passaggio per vederne la traiettoria.</p>
+    </div>
+  </div>
+  <h3>Satelliti <small id="satCount"></small></h3>
+  <div class="row"><input id="satFilter" type="search" placeholder="Cerca per nome o numero NORAD" style="min-width:240px"></div>
+  <div class="tablewrap"><table class="grid" id="satList"><thead><tr><th>★</th><th>Satellite</th><th>NORAD</th><th>Frequenza di ascolto</th><th>Ora</th><th></th></tr></thead><tbody></tbody></table></div>
+  <p id="satCredit" class="hint"></p>
+</section>
+
+<section id="tAprs" class="tab">
+  <div class="row">
+    <button id="btnAprs2m" class="primary">▶ Ascolta 144.800</button>
+    <button id="btnAprs70" class="primary">▶ Ascolta 432.500</button>
+    <button id="btnAprsStop" class="danger">■ Ferma</button>
+    <button id="btnAprsClear">Svuota elenco</button>
+  </div>
+  <p class="hint">Riceve i pacchetti APRS a 1200 baud con Dire Wolf, solo in ricezione. I pulsanti sintonizzano la frequenza in Ascolto con il modo <b>APRS</b>, che puoi scegliere anche a mano, in una memoria o in un banco. L'audio dei pacchetti si sente come in FM. Per la distanza delle stazioni Spectra usa la posizione inserita in Altro → Radiosonde → Impostazioni.</p>
+  <p id="apStatus" class="mono">-</p>
+  <div class="tablewrap"><table class="grid" id="apTable"><thead><tr><th>Stazione</th><th>Tipo</th><th>Posizione</th><th>Distanza</th><th>Commento o messaggio</th><th>Via</th><th>Pacchetti</th><th>Ultimo</th></tr></thead><tbody></tbody></table></div>
+  <h3>Pacchetti in transito</h3>
+  <pre id="apLog" class="syslog aprslog"></pre>
+</section>
+
+<section id="tSonde" class="tab">
+  <div class="row">
+    <button id="btnSonde" class="primary">▶ Avvia ricerca radiosonde</button>
+    <a id="sdMap" class="btn" href="#" target="_blank" rel="noopener" hidden>🗺 Mappa di auto_rx</a>
+    <button id="btnSdClear">Svuota elenco</button>
+  </div>
+  <p class="hint">Cerca le radiosonde meteo in tutta la banda <b>400-406 MHz</b> (Vaisala RS41/RS92, Graw DFM, Meteomodem M10/M20, iMet e altre) con radiosonde_auto_rx. I lanci di solito sono verso le <b>00 e le 12 UTC</b> (1:00 e 13:00 in Italia d'inverno, 2:00 e 14:00 d'estate); in quota si sentono anche a centinaia di km. Durante la ricerca la chiavetta è occupata: scansione e ascolto si fermano, e ripartono quando premi Ferma o scegli un'altra funzione.</p>
+  <p id="sdStatus" class="mono">-</p>
+  <div class="tablewrap"><table class="grid" id="sdTable"><thead><tr><th>Sonda</th><th>MHz</th><th>Quota</th><th>Sale/scende</th><th>Temp.</th><th>Distanza</th><th>Ultimo dato</th><th></th></tr></thead><tbody></tbody></table></div>
+  <details class="box sect" id="sdCfgBox">
+    <summary>Impostazioni radiosonde</summary>
+    <form id="sdCfg">
+      <div class="row">
+        <label>Da (MHz)<input name="min_mhz" class="fqin" type="text" inputmode="decimal" style="width:100px"></label>
+        <label>A (MHz)<input name="max_mhz" class="fqin" type="text" inputmode="decimal" style="width:100px"></label>
+      </div>
+      <p class="hint">La tua posizione serve a calcolare la distanza delle sonde. Resta sul Raspberry, salvo che attivi l'invio a SondeHub con «condividi la posizione».</p>
+      <div class="row">
+        <label>Latitudine<input name="lat" class="fqin" type="text" inputmode="decimal" style="width:120px" placeholder="42.40"></label>
+        <label>Longitudine<input name="lon" class="fqin" type="text" inputmode="decimal" style="width:120px" placeholder="12.86"></label>
+        <label>Quota (m)<input name="alt" class="fqin" type="text" inputmode="decimal" style="width:90px"></label>
+        <button type="button" id="btnSdGeo">📍 Usa la posizione di questo dispositivo</button>
+      </div>
+      <div class="row">
+        <label>Nominativo<input name="callsign" maxlength="12" style="width:120px" placeholder="IW0FZP"></label>
+        <label class="check"><input type="checkbox" name="sondehub"> Invia i dati a SondeHub (rete mondiale degli appassionati)</label>
+        <label class="check"><input type="checkbox" name="share_position"> Condividi la posizione della stazione</label>
+      </div>
+      <button type="submit" class="primary">Salva</button>
+    </form>
+  </details>
+</section>
+
+<section id="tAcars" class="tab">
+  <div class="row">
+    <button id="btnAcars" class="primary">▶ Avvia ACARS</button>
+    <label>Frequenze (MHz)<input id="acFreqs" style="width:250px"></label>
+    <label class="check"><input id="acDown" type="checkbox"> Solo messaggi degli aerei</label>
+    <label class="check toggle" title="All'accensione Spectra avvia l'ACARS invece della scansione"><input id="acAuto" type="checkbox"> ACARS automatico all'accensione</label>
+  </div>
+  <p class="hint">ACARS: messaggi dati tra aerei e terra, in AM a 2400 bit/s. In Europa 131,725 MHz è la principale, 131,525 e 131,825 le secondarie: acarsdec le decodifica insieme. Mentre l'ACARS è attivo la chiavetta è occupata, quindi scansione e ascolto sono sospesi.</p>
+  <div id="acStatus" class="mono muted">&nbsp;</div>
+  <div class="row">
+    <label>Cerca marche, volo o testo<input id="acQ" placeholder="I-ADJA, AZ1234…"></label>
+    <label>Label<input id="acLabel" style="width:70px" placeholder="H1"></label>
+    <label>Periodo<select id="acHours"><option value="1">ultima ora</option><option value="24" selected>24 ore</option><option value="168">7 giorni</option><option value="">tutto</option></select></label>
+    <button id="btnAcRefresh">Aggiorna</button>
+    <button id="btnAcCsv">Esporta CSV</button>
+    <button id="btnAcClear" class="danger">Svuota</button>
+  </div>
+  <div class="cols">
+    <div>
+      <h3>Messaggi <small id="acTotal"></small></h3>
+      <div class="tablewrap"><table class="grid" id="acTable">
+        <thead><tr><th>Ora</th><th>MHz</th><th>dB</th><th>Marche</th><th>Volo</th><th>Label</th><th>Testo</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+    <div>
+      <h3>Aerei</h3>
+      <div class="tablewrap"><table class="grid" id="acPlanes">
+        <thead><tr><th>Marche</th><th>Voli</th><th>Msg</th><th>Ultimo</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <h3>Console acarsdec</h3>
+      <pre id="acLog" style="height:180px"></pre>
+    </div>
+  </div>
+</section>
+
+<!-- DAB -->
+<section id="tDab" class="tab">
+  <div class="row">
+    <button id="btnDabScan" class="primary">🔍 Cerca stazioni</button>
+    <button id="btnDabScanStop" hidden>Annulla ricerca</button>
+    <button id="btnDabStop" class="danger">■ Ferma DAB</button>
+  </div>
+  <p class="hint">Radio digitale DAB e DAB+. La prima volta, o quando cambi antenna o posto, premi <b>Cerca stazioni</b>: Spectra prova da solo tutti i canali e trova multiplex e stazioni (uno o due minuti). Poi basta un clic su ▶ accanto alla stazione. Mentre il DAB è attivo la chiavetta è occupata.</p>
+  <p id="dabStatus" class="mono">&nbsp;</p>
+  <div class="cols">
+    <div>
+      <h3 id="dabSvcTitle">Stazioni</h3>
+      <div class="tablewrap"><table class="grid" id="dabSvc">
+        <thead><tr><th></th><th>Stazione</th><th>Multiplex</th><th>Tipo</th><th>Testo</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </div>
+    <div>
+      <div class="dabplayer">
+        <div id="dabNow" class="dabname">Nessuna stazione</div>
+        <div id="dabMeta" class="muted"></div>
+        <img id="dabSlide" alt="" hidden>
+        <div id="dabDls" class="dabdls"></div>
+        <audio id="dabAudio" controls preload="none"></audio>
+      </div>
+      <details class="dabtech">
+        <summary>Dettagli tecnici</summary>
+        <h3>Multiplex trovati</h3>
+        <div class="tablewrap"><table class="grid" id="dabEns">
+          <thead><tr><th>Canale</th><th>MHz</th><th>Multiplex</th><th>Stazioni</th><th>Livello</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <h3>Console welle-cli</h3>
+        <pre id="dabLog" style="height:150px"></pre>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- IMPOSTAZIONI -->
+<section id="tSet" class="tab">
+  <details class="box sect" open>
+    <summary>Impostazioni principali</summary>
+  <form id="setForm" class="form setform" novalidate>
+    <label>Guadagno (dB o "auto")<input name="device.gain"></label>
+    <label>Correzione PPM<input name="device.ppm" type="number" step="1"></label>
+    <label>Soglia SNR (dB, consigliata 10-12)<input name="scan.threshold_db" type="number" step="0.5"></label>
+    <label>Squelch (dB)<input name="listen.squelch_db" type="number" step="0.5"></label>
+    <label class="check"><input type="checkbox" name="listen.auto_squelch"> Squelch automatico</label>
+    <label class="check"><input type="checkbox" name="recording.enabled"> Registra ogni chiamata (WAV)</label>
+    <div class="wide"><button type="submit" class="primary">Salva</button></div>
+  </form>
+  </details>
+  <details class="box sect">
+    <summary>Rete Wi-Fi e hotspot</summary>
+    <p class="hint">All'accensione il Raspberry cerca per 40 secondi il Wi-Fi di casa; se non lo trova (per esempio in giro) accende la rete <b>Spectra</b>. Collegando il telefono a quella rete, Spectra si apre da solo; altrimenti l'indirizzo è <code>http://10.42.0.1</code>. Per tornare al Wi-Fi di casa basta riavviare il Raspberry quando è in casa.</p>
+    <p id="netStatus" class="mono">-</p>
+    <div class="row">
+      <label>Nome della rete hotspot<input id="hsName" maxlength="32" style="width:180px"></label>
+      <label>Nuova password (8-63 caratteri)<input id="hsPw" type="password" minlength="8" maxlength="63" style="width:200px" autocomplete="new-password"></label>
+      <button id="btnHs">Salva</button>
+    </div>
+  </details>
+  <details class="box sect" id="tlsBox">
+    <summary>Connessione sicura (https)</summary>
+    <p class="hint">Togli la scritta «Non sicura» dal browser e dall'app installata sul Mac. Spectra ha un suo certificato: basta dire <b>una volta</b> a ogni computer o telefono di fidarsi, poi aprire Spectra con l'indirizzo <b>https</b>. L'indirizzo http continua a funzionare (serve anche all'hotspot).</p>
+    <p id="tlsStatus" class="mono">-</p>
+    <div class="row">
+      <a id="tlsCa" class="btn primary" href="/spectra-ca.crt" download>⬇ Scarica il certificato di Spectra</a>
+      <a id="tlsOpen" class="btn" href="#">Apri Spectra in https</a>
+    </div>
+    <ol class="hint steps">
+      <li><b>Mac</b>: apri il file scaricato (si apre Accesso Portachiavi) → doppio clic su «Spectra IW0FZP (CA locale)» → <i>Fidati</i> → «Quando si usa questo certificato»: <b>Fidati sempre</b> → chiudi e conferma con la password del Mac. Poi apri l'indirizzo https e reinstalla l'app da lì (Safari: File → Aggiungi al Dock).</li>
+      <li><b>iPhone e iPad</b>: tocca «Scarica il certificato» in Safari → <i>Consenti</i> → Impostazioni → <i>Profilo scaricato</i> → Installa. Poi Impostazioni → Generali → Info → <i>Impostazioni certificati attendibili</i> → attiva «Spectra IW0FZP».</li>
+      <li><b>Android</b>: scarica il certificato → Impostazioni → Sicurezza (o Password e sicurezza) → <i>Crittografia e credenziali</i> → Installa un certificato → <b>Certificato CA</b> → scegli spectra-ca.crt.</li>
+    </ol>
+    <p id="tlsFp" class="mono muted"></p>
+  </details>
+  <details class="box sect">
+    <summary>Accesso con password</summary>
+    <p class="hint">Con la password, chi apre Spectra dal telefono o dal computer deve prima entrare. Senza password chiunque sia sulla tua rete Wi-Fi (o sull'hotspot) può cambiare impostazioni e caricare aggiornamenti. Il flusso MP3 per VLC e app radio continua a funzionare: il suo indirizzo contiene una chiave, che cambia ogni volta che cambi la password. Password dimenticata: dal terminale del Raspberry <code>sudo rm ~/spectra/data/accesso.json && sudo systemctl restart spectra</code>.</p>
+    <p id="auStatus" class="mono">-</p>
+    <div class="row">
+      <label id="auOldL">Password attuale<input id="auOld" type="password" autocomplete="current-password" style="width:180px"></label>
+      <label>Nuova password (6-64 caratteri)<input id="auNew" type="password" autocomplete="new-password" maxlength="64" style="width:180px"></label>
+      <label>Ripeti la nuova<input id="auNew2" type="password" autocomplete="new-password" maxlength="64" style="width:180px"></label>
+    </div>
+    <div class="row">
+      <button id="btnAuSave" class="primary">Salva password</button>
+      <button id="btnAuOff" class="danger">Togli la password</button>
+      <button id="btnAuOut">Esci da questo dispositivo</button>
+    </div>
+  </details>
+  <details class="box sect">
+    <summary>Backup e ripristino</summary>
+    <p class="hint">Un unico file con tutte le impostazioni, i banchi, le frequenze escluse, l'opzione di avvio automatico e, se scelto, l'intero registro delle frequenze ricevute. Serve anche per trasferire Spectra su un altro Raspberry o dopo una reinstallazione.</p>
+    <div class="row">
+      <label class="check"><input id="bkLog" type="checkbox" checked> Includi il registro</label>
+      <button id="btnBackup" class="primary">⬇ Scarica backup completo</button>
+    </div>
+    <div class="row">
+      <input id="rsFile" type="file" accept=".json,application/json">
+      <label class="check"><input id="rsLog" type="checkbox" checked> Ripristina anche il registro</label>
+      <button id="btnRestore" class="danger">⬆ Ripristina</button>
+    </div>
+    <p class="hint">Il ripristino sostituisce impostazioni e banchi attuali (e il registro, se spuntato). Conviene scaricare prima un backup della situazione attuale.</p>
+    <h3>Backup automatici</h3>
+    <div class="row">
+      <label class="check"><input id="bkAuto" type="checkbox"> Backup completo ogni giorno</label>
+      <label>alle ore<select id="bkHour"></select></label>
+      <label>conserva gli ultimi<input id="bkKeep" type="number" min="1" max="365" style="width:70px"></label>
+      <button id="btnBkNow">Esegui backup ora</button>
+      <button id="btnBkDelAll" class="danger">Elimina tutti</button>
+    </div>
+    <div class="tablewrap"><table class="grid" id="bkTable">
+      <thead><tr><th>Backup</th><th>Data</th><th>Dimensione</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </details>
+  <details class="box sect">
+    <summary>Archivio dati e pulizia del registro</summary>
+    <p class="hint">Registro, chiamate, messaggi ACARS, database ID, registrazioni e backup vengono salvati sulla chiavetta USB con etichetta <code>SPECTRA</code>, per non consumare la scheda SD. Se la chiavetta manca si usa la SD; inserendola o togliendola Spectra si riavvia da solo e cambia supporto.</p>
+    <p id="dataStatus" class="mono">-</p>
+    <h3>Pulizia automatica del registro</h3>
+    <p class="hint">Sessioni, chiamate e messaggi ACARS più vecchi del periodo scelto vengono cancellati da soli una volta al giorno, così il registro resta veloce e la chiavetta non si riempie. Memorie, banchi, alias e modi fissati non vengono toccati. Le registrazioni audio hanno già il loro limite di spazio.</p>
+    <div class="row">
+      <label>Conserva il registro per<select id="rgDays">
+        <option value="30">30 giorni</option><option value="60">60 giorni</option><option value="90">90 giorni</option>
+        <option value="180">6 mesi</option><option value="365">1 anno</option><option value="730">2 anni</option><option value="0">sempre (nessuna pulizia)</option>
+      </select></label>
+      <button id="btnRgSave">Salva</button>
+      <button id="btnRgNow">Pulisci ora</button>
+    </div>
+    <p id="rgStatus" class="mono muted">&nbsp;</p>
+  </details>
+  <details class="box sect">
+    <summary>Aggiorna Spectra</summary>
+    <p class="hint">Scegli il file <code>install-spectra.sh</code> che hai ricevuto (dal computer o dal telefono) e premi Aggiorna: Spectra installa i file nuovi e si riavvia da solo; la pagina si ricarica quando ha finito. Impostazioni, memorie e registro restano. La versione precedente viene conservata in <code>~/spectra.prev</code>.</p>
+    <div class="row">
+      <input id="updFile" type="file" accept=".sh,.txt,text/plain,application/x-sh">
+      <button id="btnUpd" class="primary" disabled>Aggiorna</button>
+    </div>
+    <p id="updStatus" class="mono muted"></p>
+    <div class="row" id="rbRow" hidden>
+      <button id="btnRollback">↩ Torna alla versione precedente</button>
+      <span id="rbInfo" class="muted"></span>
+    </div>
+    <p class="hint" id="rbHint" hidden>Rimette i file della versione precedente (impostazioni, memorie e registro restano) e riavvia Spectra. Le parti di sistema installate da SSH non cambiano. Puoi anche ripensarci: dopo il ritorno, lo stesso pulsante riporta alla versione che hai appena lasciato.</p>
+  </details>
+  <details class="box sect" id="rpiBox">
+    <summary>Raspberry</summary>
+    <p id="rpiStatus" class="mono">-</p>
+    <p id="rpiNeedSsh" class="hint" hidden>Per questi comandi serve una volta l'installazione completa da SSH (<code>cd ~/spectra &amp;&amp; sudo ./install.sh</code>, oppure <code>bash install-spectra.sh</code>). Finché non la fai funziona solo «Riavvia Spectra».</p>
+    <div class="row">
+      <button id="btnRestart">Riavvia Spectra</button>
+      <button id="btnSysUpg" class="rpiCmd">Aggiorna il sistema</button>
+      <button id="btnReboot" class="rpiCmd">Riavvia Raspberry</button>
+      <button id="btnPoweroff" class="rpiCmd danger">Spegni Raspberry</button>
+    </div>
+    <p class="hint">«Aggiorna il sistema» scarica e installa gli aggiornamenti di Raspberry Pi OS (apt): può richiedere da pochi minuti a mezz'ora e intanto Spectra continua a funzionare. Dopo lo spegnimento, per riaccendere il Raspberry bisogna staccare e riattaccare l'alimentazione.</p>
+    <pre id="upgLog" class="syslog" hidden></pre>
+    <h3>Alimentazione e temperatura</h3>
+    <p id="hlStatus" class="mono">-</p>
+    <div class="tablewrap"><table class="grid" id="hlTable"><thead><tr><th>Quando</th><th>Avviso</th></tr></thead><tbody></tbody></table></div>
+    <div class="row"><button id="btnHlClear">Svuota avvisi</button></div>
+    <p class="hint">Spectra controlla ogni 5 secondi se l'alimentatore dà abbastanza tensione e la temperatura della CPU (avviso da 75 °C, rallentamento da 80 °C). Un alimentatore debole è la causa più comune della chiavetta che si stacca da sola.</p>
+  </details>
+  <details class="box sect">
+    <summary>Avanzate</summary>
+  <p class="hint">Opzioni tecniche: di solito non serve cambiarle.</p>
+  <form id="setForm2" class="form setform" novalidate>
+    <h3 class="wide">Chiavetta</h3>
+    <label>Indice dispositivo<input name="device.index" type="number" step="1" min="0"></label>
+    <label>Offset di sintonia (Hz)<input name="device.offset_hz" type="number" step="1000"></label>
+    <h3 class="wide">Scansione</h3>
+    <label>Attesa a fine segnale (s)<input name="scan.hang_s" type="number" step="0.5"></label>
+    <label>Ascolto massimo (s)<input name="scan.max_hold_s" type="number" step="1"></label>
+    <label>Pausa canale dopo "Salta" (s)<input name="scan.skip_s" type="number" step="1"></label>
+    <label>Nuova sessione dopo silenzio di (s)<input name="scan.session_gap_s" type="number" step="1"></label>
+    <label>Sample rate scansione (S/s)<input name="scan.sample_rate" type="number" step="1000"></label>
+    <h3 class="wide">Ascolto</h3>
+    <label>Margine dello squelch automatico (dB)<input name="listen.auto_margin_db" type="number" step="0.5" min="1" max="15"></label>
+    <label>Guadagno audio FM<input name="listen.audio_gain" type="number" step="0.1"></label>
+    <label class="check" title="Nei modi digitali misura di quanto il segnale è fuori centro e lo ricentra da solo: utile con le chiavette senza TCXO"><input type="checkbox" name="listen.afc"> AFC: ricentra la frequenza nei modi digitali</label>
+    <label>Correzione AFC massima (kHz)<input name="listen.afc_max_khz" type="number" step="0.5" min="1" max="12"></label>
+    <h3 class="wide">Decoder DMR</h3>
+    <label title="dsd-fme decodifica tutti i modi digitali. digiham è il decoder DMR di OpenWebRX: se scelto, si usa per DMR e DMR diretto; gli altri modi e l'AUTO restano a dsd-fme">Decoder per il DMR<select name="decoder.engine"><option value="dsd-fme">dsd-fme</option><option value="digiham">digiham (OpenWebRX)</option></select></label>
+    <p class="wide muted" id="dhState"></p>
+    <h3 class="wide">Decoder dsd-fme</h3>
+    <label>Eseguibile<input name="decoder.binary"></label>
+    <label>Argomenti extra (spazio)<input name="decoder.extra_args"></label>
+    <label>Opzioni AUTO (prima prova)<input name="decoder.mode_args.AUTO"></label>
+    <label>Opzioni AUTO (seconda prova)<input name="decoder.mode_args.AUTO2"></label>
+    <label>Opzioni DMR<input name="decoder.mode_args.DMR"></label>
+    <label>Opzioni DMR diretto/DCDM<input name="decoder.mode_args.DMRDM"></label>
+    <label>Opzioni D-STAR<input name="decoder.mode_args.DSTAR"></label>
+    <label>Opzioni NXDN48<input name="decoder.mode_args.NXDN48"></label>
+    <label>Opzioni NXDN96<input name="decoder.mode_args.NXDN96"></label>
+    <label>Opzioni YSF<input name="decoder.mode_args.YSF"></label>
+    <label>Opzioni M17<input name="decoder.mode_args.M17"></label>
+    <label>Opzioni dPMR<input name="decoder.mode_args.DPMR"></label>
+    <label class="check"><input type="checkbox" name="decoder.dmr_inverted"> DMR con polarità invertita (-xr)</label>
+    <label>Audio DMR da dsd-fme<select name="decoder.dmr_audio"><option value="auto">riconoscimento automatico</option><option value="stereo">stereo (uno slot per canale)</option><option value="mono">mono</option></select></label>
+    <h3 class="wide">Registrazione audio</h3>
+    <label class="check"><input type="checkbox" name="recording.fm"> Anche le trasmissioni FM</label>
+    <label>Durata minima (s)<input name="recording.min_s" type="number" step="0.5" min="0"></label>
+    <label>Spazio massimo (MB)<input name="recording.max_mb" type="number" step="50" min="50"></label>
+    <div class="wide"><button type="submit" class="primary">Salva</button></div>
+  </form>
+  </details>
+</section>
+
+<!-- DECODER -->
+<section id="tDec" class="tab">
+  <div class="row"><button id="btnDecClear">Pulisci</button><label class="check"><input id="decPause" type="checkbox"> Pausa</label></div>
+  <pre id="decLog"></pre>
+</section>
+
+<div id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

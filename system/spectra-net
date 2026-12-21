@@ -1,0 +1,66 @@
+#!/bin/bash
+# Aiutante di sistema di Spectra: le sole operazioni che il servizio può chiedere come root
+# (tramite una regola sudoers limitata a questo file).
+#   spectra-net time <secondi-epoch>        imposta l'ora (solo se l'ora non è sincronizzata via Internet)
+#   spectra-net hotspot-password <password> cambia la password della rete Spectra
+#   spectra-net hotspot-name <nome>         cambia il nome della rete Spectra
+#   spectra-net reboot | poweroff            riavvia o spegne il Raspberry
+#   spectra-net upgrade                      aggiorna il sistema (apt) in sottofondo
+#   spectra-net upgrade-status               stato dell'aggiornamento del sistema
+#   spectra-net version                      versione di questo aiutante
+set -euo pipefail
+CON=spectra-hotspot
+UPG_UNIT=spectra-upgrade
+UPG_LOG=/var/log/spectra-upgrade.log
+
+case "${1:-}" in
+  time)
+    [[ "${2:-}" =~ ^[0-9]{10}$ ]] || { echo "ora non valida" >&2; exit 2; }
+    if [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = "yes" ]; then
+      echo "ora già sincronizzata via Internet"; exit 0
+    fi
+    date -s "@$2" >/dev/null
+    command -v fake-hwclock >/dev/null && fake-hwclock save || true
+    echo "ora impostata: $(date '+%Y-%m-%d %H:%M:%S')"
+    ;;
+  hotspot-password)
+    PW="${2:-}"
+    [[ ${#PW} -ge 8 && ${#PW} -le 63 && "$PW" =~ ^[[:print:]]+$ && "$PW" != *\"* ]] || { echo "password non valida (8-63 caratteri)" >&2; exit 2; }
+    nmcli connection modify "$CON" wifi-sec.psk "$PW"
+    if nmcli -t -f NAME connection show --active | grep -qx "$CON"; then nmcli connection up "$CON" >/dev/null; fi
+    echo "password aggiornata"
+    ;;
+  hotspot-name)
+    NAME="${2:-}"
+    [[ ${#NAME} -ge 1 && ${#NAME} -le 32 && "$NAME" =~ ^[A-Za-z0-9._\ -]+$ ]] || { echo "nome non valido" >&2; exit 2; }
+    nmcli connection modify "$CON" 802-11-wireless.ssid "$NAME"
+    if nmcli -t -f NAME connection show --active | grep -qx "$CON"; then nmcli connection up "$CON" >/dev/null; fi
+    echo "nome aggiornato"
+    ;;
+  version)
+    echo 2
+    ;;
+  reboot)
+    systemd-run --on-active=2 --timer-property=AccuracySec=100ms /bin/systemctl reboot >/dev/null
+    echo "riavvio del Raspberry tra 2 secondi"
+    ;;
+  poweroff)
+    systemd-run --on-active=2 --timer-property=AccuracySec=100ms /bin/systemctl poweroff >/dev/null
+    echo "spegnimento del Raspberry tra 2 secondi"
+    ;;
+  upgrade)
+    if systemctl is-active -q "$UPG_UNIT"; then echo "aggiornamento già in corso"; exit 0; fi
+    systemctl reset-failed "$UPG_UNIT" 2>/dev/null || true
+    : > "$UPG_LOG"; chmod 644 "$UPG_LOG"
+    systemd-run --unit="$UPG_UNIT" --collect -E DEBIAN_FRONTEND=noninteractive /bin/bash -c \
+      "{ echo \"Inizio: \$(date '+%d/%m/%Y %H:%M')\"; apt-get update && apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade && apt-get -y autoremove && apt-get clean; echo \"FINE \$?\"; } >> $UPG_LOG 2>&1" >/dev/null
+    echo "aggiornamento del sistema avviato"
+    ;;
+  upgrade-status)
+    if systemctl is-active -q "$UPG_UNIT"; then echo "running"; else echo "idle"; fi
+    if [ -f /var/run/reboot-required ]; then echo "reboot-required"; else echo "no-reboot"; fi
+    tail -n 15 "$UPG_LOG" 2>/dev/null || true
+    ;;
+  *)
+    echo "uso: spectra-net time|hotspot-password|hotspot-name|reboot|poweroff|upgrade|upgrade-status ..." >&2; exit 2 ;;
+esac
