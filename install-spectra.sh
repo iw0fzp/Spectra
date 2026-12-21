@@ -47,7 +47,8 @@ Per aggiornare: Impostazioni → Aggiorna Spectra → **Aggiorna da GitHub** (op
 `cd ~/spectra && git pull && sudo systemctl restart spectra`). Le novità di ogni versione sono in [CHANGELOG.md](CHANGELOG.md).
 La guida completa, scheda per scheda, è nel [Manuale](MANUALE.md).
 Il file di aggiornamento dell'ultima versione, da caricare in Impostazioni → Aggiorna Spectra → Da file, si
-scarica qui: [install-spectra.sh](https://github.com/iw0fzp/Spectra/raw/main/install-spectra.sh).
+scarica dalla pagina [install-spectra.sh](https://github.com/iw0fzp/Spectra/blob/main/install-spectra.sh) con il pulsante
+«Download raw file» (la freccia verso il basso in alto a destra).
 
 ## Connessione sicura
 
@@ -919,7 +920,8 @@ Impostazioni → **Aggiorna Spectra**:
 - **Da GitHub**: **Controlla** mostra la versione disponibile e l'elenco delle modifiche; **Aggiorna da
   GitHub** la installa e riavvia Spectra. La pagina si ricarica da sola.
 - **Da file**: carica un file `install-spectra.sh` e premi **Aggiorna**. Quello dell'ultima versione si scarica
-  da [github.com/iw0fzp/Spectra/raw/main/install-spectra.sh](https://github.com/iw0fzp/Spectra/raw/main/install-spectra.sh).
+  dalla pagina [install-spectra.sh](https://github.com/iw0fzp/Spectra/blob/main/install-spectra.sh) con il pulsante
+  «Download raw file» (la freccia verso il basso in alto a destra).
 - **↩ Torna alla versione precedente**: rimette la versione di prima (conservata in `~/spectra.prev`). Lo stesso
   pulsante permette di ripensarci.
 
