@@ -27,8 +27,8 @@ def _aprs_audio():
     with tempfile.TemporaryDirectory() as d:
         txt, wav = os.path.join(d, "p.txt"), os.path.join(d, "p.wav")
         with open(txt, "w") as f:
-            f.write("IW0FZP-9>APDR16,WIDE1-1:=4224.50N/01258.10E>Prova Spectra/A=001300\n"
-                    "IR0DGR>APRS,WIDE2-1:!4227.10N/01300.20E#Digi di prova\n"
+            f.write("IW0FZP-9>APDR16,WIDE1-1:=4153.40N/01229.50E>Prova Spectra/A=001300\n"
+                    "IR0DGR>APRS,WIDE2-1:!4150.20N/01236.40E#Digi di prova\n"
                     "IZ0AAA-7>T2SP0W,WIDE1-1:`(_fn\"Oj/]=\n"
                     "IZ0BBB>APRS::IW0FZP   :Ciao da Spectra{7\n")
         try:

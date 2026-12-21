@@ -1,7 +1,7 @@
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.14, creato da IW0FZP.
+tablet o telefono). Versione 7.15, creato da IW0FZP.
 
 ## Cosa fa
 

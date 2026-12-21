@@ -1093,7 +1093,7 @@ function loadLeaflet() {
 }
 async function initAdsbMap(home) {
   if (ADSB.map || !window.L) return;
-  const c = home || [42.4, 12.86];
+  const c = home || [41.9, 12.5];
   ADSB.map = L.map('adsbMap', { zoomControl: true }).setView(c, 8);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 13, attribution: '© OpenStreetMap' }).addTo(ADSB.map);
   if (home) {

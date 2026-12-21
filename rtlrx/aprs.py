@@ -46,7 +46,7 @@ def _b91(s):
 
 
 def _uncompressed(s):
-    """'4224.50N/01258.10E>' -> (lat, lon, simbolo, resto) oppure None."""
+    """'4153.40N/01229.50E>' -> (lat, lon, simbolo, resto) oppure None."""
     m = re.match(r"(\d{2})([\d ]{2}\.[\d ]{2})([NS])(.)(\d{3})([\d ]{2}\.[\d ]{2})([EW])(.)", s)
     if not m:
         return None

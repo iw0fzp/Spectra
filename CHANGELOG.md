@@ -2,6 +2,9 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Posizioni d'esempio su Roma (v7.15): i pacchetti APRS del simulatore, il centro predefinito della mappa (finché
+non si imposta la posizione della stazione) e gli esempi nei campi latitudine/longitudine.
+
 Ascolto nel registro (v7.14): anche le trasmissioni ricevute in ascolto manuale (scheda Ascolto) entrano nel
 Registro, sotto il banco «Ascolto», con modo, TG, ID e slot; prima comparivano solo le soste dello scanner e della
 scansione delle memorie. Le chiamate della scansione memorie ora sono collegate alla loro riga «Memorie».
