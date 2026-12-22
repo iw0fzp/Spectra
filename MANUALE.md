@@ -4,13 +4,25 @@ Guida all'uso di Spectra, ricevitore e scanner VHF/UHF per Raspberry Pi 4 con ch
 Per l'installazione rapida e i crediti vedi il [README](README.md); per le novità di ogni versione il
 [CHANGELOG](CHANGELOG.md).
 
+## In breve
+
+- Ascolto in FM, AM (aeronautica), CW, DMR, D-STAR, YSF, NXDN, M17, dPMR e AUTO, con l'audio nel browser e un
+  flusso MP3 per altre app.
+- Ricezione e decodifica del CW (telegrafia): la nota viene agganciata da sola e il testo Morse compare sotto la
+  frequenza, da 4 a 60 parole al minuto (capitolo 5).
+- Scanner a banchi con conferma dei segnali digitali, memorie prioritarie ed esclusioni.
+- Registro di tutte le trasmissioni, con talkgroup, ID, nominativi e testo del CW.
+- ACARS, DAB e DAB+, ADS-B, satelliti radioamatoriali con correzione Doppler, APRS e radiosonde.
+- Strumenti per la qualità della ricezione: avviso di saturazione, ricerca del guadagno giusto, verifica dei
+  segnali doppi, calibrazione PPM.
+
 ## Indice
 
 1. [Prima di cominciare](#1-prima-di-cominciare)
 2. [Installazione](#2-installazione)
 3. [Il primo avvio](#3-il-primo-avvio)
 4. [La pagina di Spectra](#4-la-pagina-di-spectra)
-5. [Ascolto](#5-ascolto)
+5. [Ascolto](#5-ascolto) (anche CW e testo Morse)
 6. [Scanner](#6-scanner)
 7. [Registro](#7-registro)
 8. [Memorie](#8-memorie)

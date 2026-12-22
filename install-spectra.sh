@@ -21,6 +21,9 @@ tablet o telefono). Versione 7.23, creato da IW0FZP.
   conferma con la decodifica nei banchi digitali: un segnale entra nel registro solo se è reale.
 - **Registro** delle attività, raggruppabile per frequenza, con TG, ID, slot e nominativi; esportazione CSV.
 - **Decodifica digitale** con dsd-fme oppure, per il DMR, con digiham (il decoder di OpenWebRX).
+- **CW (telegrafia)**: ricezione con aggancio automatico della nota, anche fuori centro, ascolto a 700 Hz e
+  decodifica del Morse in una riga sotto la frequenza, da 4 a 60 parole al minuto con la velocità imparata da
+  sola; ogni trasmissione entra nel registro con il testo e il nominativo riconosciuto.
 - **Altro**: ACARS, DAB/DAB+, ADS-B con mappa, satelliti radioamatoriali con correzione Doppler, APRS,
   radiosonde meteo.
 - Hotspot Wi-Fi automatico per usarlo in giro dal telefono, accesso con password facoltativo, backup sulla
@@ -394,7 +397,8 @@ Sono inclusi, spenti, anche *VHF 2 m*, *UHF 70 cm ripetitori* e *PMR446*, utili 
 
 Le funzioni riprendono idee di altri SDR open source (OpenWebRX+, SDRTrunk, DSDPlus, dsd-fme/dsd-neo):
 
-- **Modi**: AM (banda aeronautica), DMR, DMR diretto/DCDM, D-STAR, YSF (C4FM), M17, NXDN48, NXDN96, dPMR, oltre a FM e AUTO.
+- **Modi**: AM (banda aeronautica), CW con decodifica del testo, DMR, DMR diretto/DCDM, D-STAR, YSF (C4FM), M17, NXDN48,
+  NXDN96, dPMR, oltre a FM e AUTO.
 - **DMR diretto e DCDM**: il modo *DMR diretto/DCDM* è pensato per il simplex tra radio, compreso il Dual Capacity
   Direct Mode, in cui una radio fornisce il sincronismo e si usano entrambi gli slot senza ripetitore. Le chiamate
   dei due slot sono separate e indicate come D1 e D2 (convenzione MotoTRBO), anche nei nomi dei file WAV.
@@ -525,13 +529,25 @@ Guida all'uso di Spectra, ricevitore e scanner VHF/UHF per Raspberry Pi 4 con ch
 Per l'installazione rapida e i crediti vedi il [README](README.md); per le novità di ogni versione il
 [CHANGELOG](CHANGELOG.md).
 
+## In breve
+
+- Ascolto in FM, AM (aeronautica), CW, DMR, D-STAR, YSF, NXDN, M17, dPMR e AUTO, con l'audio nel browser e un
+  flusso MP3 per altre app.
+- Ricezione e decodifica del CW (telegrafia): la nota viene agganciata da sola e il testo Morse compare sotto la
+  frequenza, da 4 a 60 parole al minuto (capitolo 5).
+- Scanner a banchi con conferma dei segnali digitali, memorie prioritarie ed esclusioni.
+- Registro di tutte le trasmissioni, con talkgroup, ID, nominativi e testo del CW.
+- ACARS, DAB e DAB+, ADS-B, satelliti radioamatoriali con correzione Doppler, APRS e radiosonde.
+- Strumenti per la qualità della ricezione: avviso di saturazione, ricerca del guadagno giusto, verifica dei
+  segnali doppi, calibrazione PPM.
+
 ## Indice
 
 1. [Prima di cominciare](#1-prima-di-cominciare)
 2. [Installazione](#2-installazione)
 3. [Il primo avvio](#3-il-primo-avvio)
 4. [La pagina di Spectra](#4-la-pagina-di-spectra)
-5. [Ascolto](#5-ascolto)
+5. [Ascolto](#5-ascolto) (anche CW e testo Morse)
 6. [Scanner](#6-scanner)
 7. [Registro](#7-registro)
 8. [Memorie](#8-memorie)

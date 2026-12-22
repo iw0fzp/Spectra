@@ -13,6 +13,9 @@ tablet o telefono). Versione 7.23, creato da IW0FZP.
   conferma con la decodifica nei banchi digitali: un segnale entra nel registro solo se è reale.
 - **Registro** delle attività, raggruppabile per frequenza, con TG, ID, slot e nominativi; esportazione CSV.
 - **Decodifica digitale** con dsd-fme oppure, per il DMR, con digiham (il decoder di OpenWebRX).
+- **CW (telegrafia)**: ricezione con aggancio automatico della nota, anche fuori centro, ascolto a 700 Hz e
+  decodifica del Morse in una riga sotto la frequenza, da 4 a 60 parole al minuto con la velocità imparata da
+  sola; ogni trasmissione entra nel registro con il testo e il nominativo riconosciuto.
 - **Altro**: ACARS, DAB/DAB+, ADS-B con mappa, satelliti radioamatoriali con correzione Doppler, APRS,
   radiosonde meteo.
 - Hotspot Wi-Fi automatico per usarlo in giro dal telefono, accesso con password facoltativo, backup sulla
@@ -386,7 +389,8 @@ Sono inclusi, spenti, anche *VHF 2 m*, *UHF 70 cm ripetitori* e *PMR446*, utili 
 
 Le funzioni riprendono idee di altri SDR open source (OpenWebRX+, SDRTrunk, DSDPlus, dsd-fme/dsd-neo):
 
-- **Modi**: AM (banda aeronautica), DMR, DMR diretto/DCDM, D-STAR, YSF (C4FM), M17, NXDN48, NXDN96, dPMR, oltre a FM e AUTO.
+- **Modi**: AM (banda aeronautica), CW con decodifica del testo, DMR, DMR diretto/DCDM, D-STAR, YSF (C4FM), M17, NXDN48,
+  NXDN96, dPMR, oltre a FM e AUTO.
 - **DMR diretto e DCDM**: il modo *DMR diretto/DCDM* è pensato per il simplex tra radio, compreso il Dual Capacity
   Direct Mode, in cui una radio fornisce il sincronismo e si usano entrambi gli slot senza ripetitore. Le chiamate
   dei due slot sono separate e indicate come D1 e D2 (convenzione MotoTRBO), anche nei nomi dei file WAV.
