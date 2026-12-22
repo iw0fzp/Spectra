@@ -1154,7 +1154,7 @@ class Engine(threading.Thread):
             gain = float(np.clip(11000.0 / c.am_rms, 18000.0, 72000.0))
         elif c.mode == "CW":
             audio = c.cw.process(y, tone)
-            c.morse.process(c.cw.z)
+            c.morse.process(c.cw.z, gate=is_open)
             gain = 14000.0
         else:
             audio = c.hp.process(c.aud.process(d))

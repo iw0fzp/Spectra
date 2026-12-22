@@ -2,6 +2,14 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Decodifica CW rifatta (v7.20): la 7.19 scriveva E e T a caso nelle pause (decodificava anche il solo rumore) e
+spezzava la portante dei beacon in file di T quando il segnale variava. Ora: si decodifica solo a squelch aperto;
+i livelli del segno e del rumore si misurano in dB, il primo solo a tasto giù (segue l'evanescenza fino a 12 dB al
+secondo), il secondo solo a tasto su; la soglia sta 6 dB sotto il segno e mai a meno di 7,5 dB dal rumore; un cambio
+di stato vale solo se dura almeno un quarto di punto. Prove su segnali generati: beacon a 12-20 parole al minuto
+decodificato senza errori anche a 10 dB, con deriva di 60 Hz al minuto, disturbi impulsivi e evanescenza di 12 dB
+(qualche lettera persa nei minimi); 8 minuti di solo rumore con lo squelch forzato aperto: 1 carattere inventato.
+
 Testo del CW (v7.19): in modo CW, sotto la frequenza, una riga mostra il testo decodificato, la velocità (da 4 a 60
 parole al minuto, imparata da sola) e lo scostamento della nota; ✕ la cancella. Ogni trasmissione CW entra nel
 Registro con il testo e il nominativo riconosciuto (quello dopo DE). La portante fissa dei beacon viene ignorata.

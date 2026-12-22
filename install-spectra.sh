@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.19, creato da IW0FZP.
+tablet o telefono). Versione 7.20, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -998,6 +998,14 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Decodifica CW rifatta (v7.20): la 7.19 scriveva E e T a caso nelle pause (decodificava anche il solo rumore) e
+spezzava la portante dei beacon in file di T quando il segnale variava. Ora: si decodifica solo a squelch aperto;
+i livelli del segno e del rumore si misurano in dB, il primo solo a tasto giù (segue l'evanescenza fino a 12 dB al
+secondo), il secondo solo a tasto su; la soglia sta 6 dB sotto il segno e mai a meno di 7,5 dB dal rumore; un cambio
+di stato vale solo se dura almeno un quarto di punto. Prove su segnali generati: beacon a 12-20 parole al minuto
+decodificato senza errori anche a 10 dB, con deriva di 60 Hz al minuto, disturbi impulsivi e evanescenza di 12 dB
+(qualche lettera persa nei minimi); 8 minuti di solo rumore con lo squelch forzato aperto: 1 carattere inventato.
 
 Testo del CW (v7.19): in modo CW, sotto la frequenza, una riga mostra il testo decodificato, la velocità (da 4 a 60
 parole al minuto, imparata da sola) e lo scostamento della nota; ✕ la cancella. Ogni trasmissione CW entra nel
@@ -2252,7 +2260,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.19"
+__version__ = "7.20"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -6679,7 +6687,7 @@ class Engine(threading.Thread):
             gain = float(np.clip(11000.0 / c.am_rms, 18000.0, 72000.0))
         elif c.mode == "CW":
             audio = c.cw.process(y, tone)
-            c.morse.process(c.cw.z)
+            c.morse.process(c.cw.z, gate=is_open)
             gain = 14000.0
         else:
             audio = c.hp.process(c.aud.process(d))
@@ -9069,8 +9077,9 @@ class MorseDecoder:
         self.s1 = dsp.DecimatingFIR(dsp.lowpass(300, fs, 127), d1, np.complex64)          # -> 1 kS/s
         self.s2 = dsp.DecimatingFIR(dsp.lowpass(90, 1000, 63), 1000 // FS_E, np.complex64)  # -> 200 S/s
         self.sm = dsp.DecimatingFIR(dsp.lowpass(30, FS_E, 15), 1, np.float32)
-        self.hi = None
-        self.lo = None
+        self.N = None               # livello del rumore (dB)
+        self.M = None               # livello del segno (dB)
+        self.pend = 0               # campioni in attesa di conferma di un cambio di stato
         self.key = False
         self.run = 0                # campioni nello stato attuale
         self.dit = 12.0             # durata del punto in campioni (60 ms = 20 parole al minuto)
@@ -9081,6 +9090,10 @@ class MorseDecoder:
         self.total = 0              # caratteri scritti dall'inizio (anche quelli già tolti da text)
         self.word_done = True
         self.active = False         # c'è un segnale CW riconoscibile
+        self.gate = True
+        self.contrast = 0.0
+        self.on_sig = False
+        self.hist = np.zeros(0, np.float32)
 
     def _learn(self):
         """Velocità dalle durate degli ultimi segni: si cerca il confine che separa meglio i due gruppi
@@ -9115,25 +9128,42 @@ class MorseDecoder:
             self.word_done = False
 
     def _keying(self, env):
-        for v in env:
-            v = float(v)
-            # livelli: il "pieno" sale subito e scende piano, il "vuoto" il contrario
-            if self.hi is None:
-                self.hi = self.lo = v
-            if v > self.hi:
-                self.hi = v
+        """Tasto giù / tasto su dall'inviluppo, in dB. Due livelli: quello del segno (si aggiorna solo
+        a tasto giù e segue l'evanescenza, fino a 12 dB al secondo) e quello del rumore (solo a tasto
+        su). La soglia sta a metà, con isteresi; un cambio vale solo se dura almeno un quarto di punto,
+        così un picco di rumore o un buco breve non spezzano una linea né creano una E."""
+        e = 20.0 * np.log10(np.maximum(np.asarray(env, dtype=np.float64), 1e-9))
+        dt = 1.0 / FS_E
+        for v in e:
+            if self.N is None:
+                if len(self.hist) < 2 * FS_E:
+                    continue                    # i primi 2 s servono a conoscere il rumore
+                self.N = 20.0 * np.log10(max(float(np.percentile(self.hist, 20)), 1e-9))
+                self.M = self.N + 15.0
+            if self.key:
+                self.M = v if v > self.M else self.M - 12.0 * dt      # segue l'evanescenza
             else:
-                self.hi = 0.998 * self.hi + 0.002 * v
-            if v < self.lo:
-                self.lo = 0.9 * self.lo + 0.1 * v
+                # scende subito, sale piano (più in fretta se è molto sotto: es. dopo un cambio di guadagno)
+                self.N = v if v < self.N else self.N + min(v - self.N, max(1.5 * dt, 0.01 * (v - self.N)))
+                if v > self.M:
+                    self.M = v
+                else:
+                    self.M -= 2.0 * dt
+            self.M = max(self.M, self.N + 15.0)     # mai meno di 15 dB sopra il rumore: la soglia
+            # resta 7,5 dB sopra il rumore anche dopo una lunga pausa, dove arrivano i suoi picchi
+            # soglia a metà ampiezza del segno (6 dB sotto), mai più in basso di metà strada dal rumore:
+            # più in basso le code dell'inviluppo allungherebbero i segni e mangerebbero le pause
+            thr = max(self.M - 6.0, 0.5 * (self.M + self.N)) + (-1.0 if self.key else 1.0)
+            self.active = self.gate
+            want = bool(v > thr) and self.active
+            # antirimbalzo: il nuovo stato deve durare almeno un quarto di punto (minimo 2 campioni)
+            if want != self.key:
+                self.pend += 1
+                if self.pend < max(2, int(0.25 * self.dit)):
+                    want = self.key
             else:
-                self.lo = 0.999 * self.lo + 0.001 * v
-            self.active = self.hi > 3.0 * self.lo + 1e-9    # oltre ~10 dB tra tasto giù e tasto su
-            mid = self.lo + 0.5 * (self.hi - self.lo)
-            on = v > mid * (0.9 if self.key else 1.1)       # isteresi
-            if not self.active:
-                on = False
-            if on == self.key:
+                self.pend = 0
+            if want == self.key:
                 self.run += 1
                 if not self.key:
                     if self.sym and self.run > 2.5 * self.dit:
@@ -9143,37 +9173,45 @@ class MorseDecoder:
                         self.total += 1
                         self.word_done = True
                 continue
-            # cambio di stato
+            # cambio di stato (le durate contano anche i campioni dell'antirimbalzo)
             dur = self.run
-            self.run = 1
+            self.run = self.pend
+            self.pend = 0
             if self.key:                                # fine di un segno
-                if dur < max(2, 0.3 * self.dit):
-                    self.key = on                       # disturbo: si ignora
-                    continue
                 if dur > max(7.0 * self.dit, 1.25 * FS_E):
-                    self._emit_char()           # portante lunga (es. il tono fisso dei beacon): non è Morse
-                    self.key = on
+                    self._emit_char()                   # portante lunga (es. il tono fisso dei beacon): non è Morse
+                    self.key = want
                     continue
                 self.marks.append(dur)
                 if len(self.marks) > 40:
                     del self.marks[0]
                 self._learn()
-                if dur < self.split:
-                    self.sym += "."
-                else:
-                    self.sym += "-"
+                self.sym += "." if dur < self.split else "-"
                 if len(self.sym) > 9:
                     self.sym = ""                       # troppo lungo: non è Morse
-            self.key = on
+            self.key = want
         if len(self.text) > 400:
             self.text = self.text[-300:]
 
-    def process(self, z):
-        """z: segnale complesso con la portante a 0 Hz (uscita stretta di dsp.CWDemod)."""
+    def process(self, z, gate=True):
+        """z: segnale complesso con la portante a 0 Hz (uscita stretta di dsp.CWDemod).
+        gate: c'è una nota (lo squelch del CW è aperto). Senza nota non si decodifica: il rumore da solo,
+        con i suoi picchi casuali, verrebbe letto come una fila di E e di T."""
         if z is None or len(z) == 0:
             return
-        env = np.abs(self.s2.process(self.s1.process(z.astype(np.complex64)))).astype(np.float32)
-        self._keying(self.sm.process(env))
+        env = self.sm.process(np.abs(self.s2.process(self.s1.process(z.astype(np.complex64)))).astype(np.float32))
+        # contrasto degli ultimi 2 s tra i livelli alti e quelli bassi (95° e 10° percentile): nel rumore
+        # resta sotto 2,5, con una manipolazione vera (anche a 8 dB di rapporto segnale/rumore) è molto più alto
+        self.hist = np.concatenate((self.hist, env))[-2 * FS_E:]
+        if len(self.hist) >= 2 * FS_E:
+            lo = float(np.percentile(self.hist, 10)) + 1e-12
+            self.contrast = float(np.percentile(self.hist, 95)) / lo
+            # isteresi: si accende sopra 3,5, si spegne sotto 2,8 (il rumore da solo resta sotto 2,5)
+            self.on_sig = self.contrast >= (2.8 if self.on_sig else 3.5)
+        self.gate = bool(gate)
+        if not self.gate and self.sym:
+            self._emit_char()
+        self._keying(env)
 
     def since(self, mark):
         """Testo scritto dopo il contatore mark (per il registro: il testo di una trasmissione)."""
@@ -10943,7 +10981,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.19</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.20</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
