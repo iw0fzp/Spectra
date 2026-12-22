@@ -20,7 +20,7 @@ CARRIERS = [
 
 def _cw_keying(text="VVV DE XX0XX/B XX0XX/B JN61GV", dot=0.1):
     """Manipolazione del beacon simulato, un valore ogni punto: messaggio, 5 s di portante, 10 s di pausa."""
-    code = {"X": "-..-", "G": "--.", "1": ".----", "V": "...-", "D": "-..", "E": ".", "I": "..", "W": ".--", "0": "-----", "F": "..-.", "Z": "--..",
+    code = {"X": "-..-", "V": "...-", "D": "-..", "E": ".", "I": "..", "W": ".--", "0": "-----", "F": "..-.", "Z": "--..",
             "P": ".--.", "/": "-..-.", "B": "-...", "J": ".---", "N": "-.", "6": "-....", "2": "..---", "K": "-.-", "1": ".----", "G": "--."}
     out = []
     for ch in text:

@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.22, creato da IW0FZP.
+tablet o telefono). Versione 7.23, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -2296,7 +2296,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.22"
+__version__ = "7.23"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -3064,7 +3064,7 @@ CARRIERS = [
 
 def _cw_keying(text="VVV DE XX0XX/B XX0XX/B JN61GV", dot=0.1):
     """Manipolazione del beacon simulato, un valore ogni punto: messaggio, 5 s di portante, 10 s di pausa."""
-    code = {"X": "-..-", "G": "--.", "1": ".----", "V": "...-", "D": "-..", "E": ".", "I": "..", "W": ".--", "0": "-----", "F": "..-.", "Z": "--..",
+    code = {"X": "-..-", "V": "...-", "D": "-..", "E": ".", "I": "..", "W": ".--", "0": "-----", "F": "..-.", "Z": "--..",
             "P": ".--.", "/": "-..-.", "B": "-...", "J": ".---", "N": "-.", "6": "-....", "2": "..---", "K": "-.-", "1": ".----", "G": "--."}
     out = []
     for ch in text:
@@ -11339,7 +11339,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.22</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.23</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
