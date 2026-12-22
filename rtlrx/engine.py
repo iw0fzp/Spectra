@@ -33,7 +33,11 @@ SCAN_BLOCK = 196_608        # 96 ms a 2.048 MS/s: tre volte la pausa di 32,5 ms 
 SCAN_SEGS = 12              # della media di prima (stima del livello più stabile); 12 pezzi da 8 ms
 SCAN_SETTLE = 16_384        # campioni scartati dopo ogni cambio di frequenza
 SCAN_NFFT = 2048            # 1 kHz per bin
-ANALOG = ("FM", "AM", "APRS")   # APRS: audio FM, i pacchetti li decodifica Dire Wolf
+ANALOG = ("FM", "AM", "CW", "APRS")   # APRS: audio FM, i pacchetti li decodifica Dire Wolf
+PEAK_MODES = ("AM", "CW")   # la potenza sta nella portante: lo SNR si misura sul bin più forte
+CW_BW = 6_000       # in CW la banda è fissa: la nota si cerca fino a 2,4 kHz dalla frequenza impostata
+CW_NFFT = 4096      # 59 Hz per bin: circa 6 dB di sensibilità in più rispetto ai 234 Hz degli altri modi
+CW_HANG_S = 2.0     # lo squelch resta aperto nelle pause tra i punti, le lettere e le parole
 DIGITAL = {"DMR", "DMRDM", "DSTAR", "YSF", "M17", "NXDN48", "NXDN96", "DPMR"}
 AUTO_WAIT_S = 6.5   # in AUTO: secondi di segnale senza sincronismo digitale prima di segnare "FM o non riconosciuto"
 
@@ -109,7 +113,11 @@ class ListenChain:
         self.am_rms = None
 
     def __init__(self, freq, mode, bw, offset):
+        if mode == "CW":
+            bw = CW_BW
         self.freq, self.mode, self.bw, self.offset = freq, mode, bw, offset
+        self.cw = dsp.CWDemod(CHAN_FS, 0.4 * bw) if mode == "CW" else None
+        self.cw_open = 0.0          # CW: ultimo istante con la nota sopra lo squelch
         self.lvl = None             # livello del canale in dBFS (S-meter)
         self.tried_legacy = False   # AUTO: già fatta la seconda prova con -fa
         self.tried_ft = False       # AUTO: già fatta la prova con -ft partendo da -fa
@@ -119,7 +127,7 @@ class ListenChain:
         # 240 kHz con 81 coefficienti, lascia entrare il canale accanto: con un DMR vicino 10 dB più forte i
         # simboli sbagliati erano il 3,8%, con 20 dB il 19% (dsd-fme perde il sincronismo); con questo 0,1%
         self.ch2 = None
-        if mode != "AM" and bw <= 16_000:
+        if mode not in PEAK_MODES and bw <= 16_000:
             self.ch2 = dsp.DecimatingFIR(dsp.lowpass(float(np.clip(bw * 0.42, 2600.0, 7000.0)), 48_000, 127),
                                          1, np.complex64)
         self.fm = dsp.FMDemod()
@@ -1043,7 +1051,11 @@ class Engine(threading.Thread):
         dt = LISTEN_BLOCK / LISTEN_FS
         p = dsp.psd(x, LISTEN_NFFT)
         floor = dsp.noise_floor(p)
-        snr = float(dsp.channels_snr(p, LISTEN_FS, [-c.offset + c.afc], c.bw, floor, peak=c.mode == "AM")[0])
+        if c.mode == "CW":
+            pc = dsp.psd(x, CW_NFFT)
+            snr = float(dsp.channels_snr(pc, LISTEN_FS, [-c.offset], c.bw, dsp.noise_floor(pc), peak=True)[0])
+        else:
+            snr = float(dsp.channels_snr(p, LISTEN_FS, [-c.offset + c.afc], c.bw, floor, peak=c.mode == "AM")[0])
         lvl = dsp.channel_dbfs(p, LISTEN_FS, -c.offset + c.afc, c.bw)
         c.lvl = lvl if c.lvl is None else 0.7 * c.lvl + 0.3 * lvl     # S-meter un po' smorzato
 
@@ -1078,9 +1090,14 @@ class Engine(threading.Thread):
         else:
             sq = thr
             c.sq = None
-        is_open = snr >= sq
+        is_open = tone = snr >= sq
+        if c.mode == "CW":
+            if tone:
+                c.cw_open = now
+            is_open = now - c.cw_open < CW_HANG_S
         c.is_open = is_open
-        c.last_snr = snr
+        if c.mode != "CW" or tone:
+            c.last_snr = snr            # in CW resta quello dell'ultima nota, non della pausa
         c.last_detected = None
         c.open_time = c.open_time + dt if is_open else max(0.0, c.open_time - dt)
         digital = self.decoder.recent_sync(1.5)
@@ -1132,6 +1149,9 @@ class Engine(threading.Thread):
             else:
                 c.am_rms = 0.5 * c.am_rms + 0.5 * r if r > c.am_rms else 0.9 * c.am_rms + 0.1 * r
             gain = float(np.clip(11000.0 / c.am_rms, 18000.0, 72000.0))
+        elif c.mode == "CW":
+            audio = c.cw.process(y, tone)
+            gain = 14000.0
         else:
             audio = c.hp.process(c.aud.process(d))
             gain = 60000.0
@@ -1144,7 +1164,7 @@ class Engine(threading.Thread):
             self.ev.audio(16000, pcm)
             if c.fm_call is None:
                 c.fm_call = {"uid": f"f{next(self._fm_uid)}", "slot": "0", "start": now, "last": now,
-                             "mode": c.mode if c.mode in ("AM", "APRS") else "FM", "enc": False}
+                             "mode": c.mode if c.mode in ("AM", "CW", "APRS") else "FM", "enc": False}
                 if self.recorder is not None and self.recorder.enabled(fm=True):
                     self.recorder.start(c.fm_call["uid"], now)
             c.fm_call["last"] = now
@@ -1177,7 +1197,8 @@ class Engine(threading.Thread):
             self._hold_step(now, snr, thr, detected)
         c.last_detected = detected
 
-        self._emit_status(snr=snr, open_=is_open, detected=detected)
+        # in CW, a squelch aperto, l'S-meter non cade a ogni pausa tra punti e linee
+        self._emit_status(snr=c.last_snr if c.mode == "CW" and is_open else snr, open_=is_open, detected=detected)
         if now - self._last_spec > 0.25:
             self._last_spec = now
             self.ev.emit({"t": "spectrum", "center": c.freq + c.offset, "span": LISTEN_FS,
@@ -1255,7 +1276,7 @@ class Engine(threading.Thread):
         segs = dsp.psd_segments(x, SCAN_NFFT, SCAN_SEGS)
         p = dsp.patch_dc(segs.mean(axis=0))
         floor = dsp.noise_floor(p)
-        peak = [ch.bank.get("mode") == "AM" for ch in chans]
+        peak = [ch.bank.get("mode") in PEAK_MODES for ch in chans]
         snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=peak)
         # segnali a burst (DMR in diretta, dPMR a pacchetti): la media sui 48 ms li attenua fino a 10 dB.
         # Si guarda anche il pezzo da 8 ms più forte, con 2 dB di margine contro i picchi di rumore
@@ -1391,7 +1412,7 @@ class Engine(threading.Thread):
                     break
             self.sdr.center_freq = int(wc + delta)
             snr2 = self._measure(fs, o2, [bws[k] for k in group],
-                                 [chans[k].bank.get("mode") == "AM" for k in group])
+                                 [chans[k].bank.get("mode") in PEAK_MODES for k in group])
             for i, k in enumerate(group):
                 ok = snr2 is not None and float(snr2[i]) >= thr - 3.0
                 res[k] = ok
@@ -1469,7 +1490,8 @@ class Engine(threading.Thread):
             return
         elif ms["sig_start"] is None:
             # niente segnale: breve ascolto (più lungo nei modi digitali) e si passa oltre
-            if now - ms["t0"] > (0.5 if c.mode in ANALOG else 0.8):
+            # (in CW di più: tra una parola e l'altra la portante manca anche per un secondo)
+            if now - ms["t0"] > (1.5 if c.mode == "CW" else 0.5 if c.mode in ANALOG else 0.8):
                 self._memscan_next(now)
         elif now - ms["last_open"] > resume or (dwell > 0 and now - ms["sig_start"] > dwell):
             self._memscan_next(now)
@@ -1494,7 +1516,7 @@ class Engine(threading.Thread):
         """Banchi digitali (DMR, NXDN, D-STAR...): un segnale vale solo se il decoder ne trova il
         sincronismo. In AUTO solo con l'opzione «solo digitali confermati»."""
         m = bank.get("mode")
-        if m in ("FM", "AM", "APRS") or bank.get("prio"):
+        if m in ANALOG or bank.get("prio"):
             return False
         if m == "AUTO":
             return bool(self.cfg.section("scan").get("digital_only", False))
@@ -1611,7 +1633,7 @@ class Engine(threading.Thread):
                 return None
             p = dsp.patch_dc(dsp.psd(x, SCAN_NFFT))
             floor = dsp.noise_floor(p)
-            snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=[c.bank["mode"] == "AM" for c in wch])
+            snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=[c.bank["mode"] in PEAK_MODES for c in wch])
             for c, snr in zip(wch, snrs):
                 snr = float(snr)
                 lim = c.bank["sq"] if c.bank["sq"] is not None else thr

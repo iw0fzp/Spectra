@@ -9,13 +9,13 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.17, creato da IW0FZP.
+tablet o telefono). Versione 7.18, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
 ## Cosa fa
 
-- **Ascolto** in FM, AM (aeronautica), DMR, D-STAR, NXDN, YSF e AUTO, con l'audio direttamente nel browser
+- **Ascolto** in FM, AM (aeronautica), CW, DMR, D-STAR, NXDN, YSF e AUTO, con l'audio direttamente nel browser
   e un flusso MP3 per VLC e app radio.
 - **Scanner a banchi** (intervalli con passo o elenchi di frequenze), con memorie prioritarie, esclusioni e
   conferma con la decodifica nei banchi digitali: un segnale entra nel registro solo se è reale.
@@ -649,6 +649,7 @@ chiavetta: mentre sono attivi, ascolto e scansione si fermano e ripartono quando
   |---|---|
   | FM | ponti e simplex analogici, PMR446, servizi |
   | AM | banda aeronautica civile (118-137 MHz, canali da 8,33 kHz) e militare (225-400 MHz) |
+  | CW | telegrafia, per esempio i beacon: trova la nota fino a 2,4 kHz dalla frequenza e la porta a 700 Hz |
   | DMR | DMR via ripetitore (due slot) |
   | DMR diretto/DCDM | DMR simplex tra radio, anche con due slot attivi (D1 e D2) |
   | D-STAR, YSF, M17, NXDN48, NXDN96, dPMR | modi digitali decodificati da dsd-fme |
@@ -991,6 +992,10 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Modo CW (v7.18): telegrafia in Ascolto, nelle memorie e nei banchi, per esempio per i beacon. Spectra cerca la nota
+fino a 2,4 kHz sopra o sotto la frequenza impostata (l'errore della chiavetta non conta), la porta a 700 Hz e la
+ascolta con un filtro di 400 Hz; lo squelch resta aperto nelle pause tra le lettere e le parole. La Banda in CW è fissa.
 
 Niente più segnali «ripiegati» in ascolto (v7.17): in ascolto la chiavetta lavorava a 240 kS/s, dove il filtro
 interno dell'RTL2832 lascia entrare segnali lontani fino a qualche MHz, che ricomparivano su altre frequenze a passi
@@ -2235,7 +2240,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.17"
+__version__ = "7.18"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -2253,7 +2258,7 @@ import os
 import threading
 import uuid
 
-MODES = ["FM", "AM", "APRS", "AUTO", "DMR", "DMRDM", "DSTAR", "YSF", "M17", "NXDN48", "NXDN96", "DPMR"]
+MODES = ["FM", "AM", "CW", "APRS", "AUTO", "DMR", "DMRDM", "DSTAR", "YSF", "M17", "NXDN48", "NXDN96", "DPMR"]
 
 DEFAULT = {
     "general": {
@@ -2768,6 +2773,64 @@ class FMDemod:
         return np.angle(xx[1:] * np.conj(xx[:-1])).astype(np.float32)
 
 
+class CWDemod:
+    """Telegrafia: cerca la portante attorno alla frequenza impostata, la porta su una nota fissa di
+    700 Hz e la passa in un filtro stretto (400 Hz). Ingresso complesso a 48 kHz, uscita audio a 16 kHz.
+    Trovata la nota resta su quella e ne segue solo la deriva lenta; dopo RELOCK_S di silenzio ricomincia."""
+    PITCH = 700.0
+    RELOCK_S = 5.0
+
+    def __init__(self, fs, search_hz):
+        self.fs, self.search = fs, float(search_hz)
+        self.mixer = Mixer(0.0, fs)
+        self.dec = DecimatingFIR(lowpass(3000, fs, 63), 3, np.complex64)
+        self.narrow = DecimatingFIR(lowpass(200, fs / 3, 255), 1, np.complex64)
+        self.bfo = Mixer(self.PITCH, fs / 3)
+        self.f = None               # scostamento della nota dalla frequenza impostata (Hz)
+        self.fine = False
+        self.quiet = 0.0
+        self.level = None
+
+    def _steady(self, y):
+        """Vero se la nota c'è in tutto il blocco (potenza simile in ogni ottavo)."""
+        z = y * np.exp(-2j * np.pi * self.f / self.fs * np.arange(len(y)))
+        n = len(z) // 8
+        a = np.abs(z[:8 * n].reshape(8, n).mean(axis=1))
+        return bool(a.min() > 0.6 * a.max())
+
+    def _peak(self, y, center, width):
+        w = np.hanning(len(y)).astype(np.float32)
+        X = np.abs(np.fft.fft(y * w))
+        fr = np.fft.fftfreq(len(y), 1.0 / self.fs)
+        X[np.abs(fr - center) > width] = 0.0
+        # a parità di forza vince la nota più vicina alla frequenza impostata (3 dB per kHz)
+        return float(fr[np.argmax(X * 10.0 ** (-3.0 * np.abs(fr) / 1000.0 / 20.0))])
+
+    def process(self, y, tone):
+        if tone:
+            self.quiet = 0.0
+            if self.f is None:
+                self.f = self._peak(y, 0.0, self.search)
+                self.fine = False
+            elif self._steady(y):
+                # misura buona solo a nota ferma per tutto il blocco: i fronti dei punti la sposterebbero
+                k = 0.1 if self.fine else 1.0
+                self.f += k * (self._peak(y, self.f, 100.0) - self.f)
+                self.fine = True
+            self.mixer.set_shift(-self.f)
+        else:
+            self.quiet += len(y) / self.fs
+            if self.quiet > self.RELOCK_S:
+                self.f = self.level = None
+        z = self.narrow.process(self.dec.process(self.mixer.process(y)))
+        if tone:
+            # il volume segue la nota, non il rumore delle pause: sale subito, scende piano
+            pk = float(np.percentile(np.abs(z), 90)) + 1e-9
+            self.level = pk if self.level is None or pk > self.level else 0.95 * self.level + 0.05 * pk
+        a = self.bfo.process(z).real / (self.level or float(np.abs(z).max()) + 1e-9)
+        return np.clip(a, -1.5, 1.5).astype(np.float32)
+
+
 _windows = {}
 
 
@@ -2926,7 +2989,23 @@ CARRIERS = [
     (433_500_000, 0.6, 15.0, 0.6, 1000.0),
     (446_031_250, 0.9, 30.0, 0.35, 900.0),
     (144_800_000, 0.8, 1e9, 1.0, "APRS"),     # APRS 1200 baud (audio di prova creato con gen_packets)
+    (432_420_000, 0.25, 1e9, 1.0, "CW"),       # beacon in telegrafia, 12 parole al minuto, 600 Hz più in alto
 ]
+
+
+def _cw_keying(text="VVV DE XX0XX/B XX0XX/B JN61GV", dot=0.1):
+    """Manipolazione del beacon simulato, un valore ogni punto: messaggio, 5 s di portante, 10 s di pausa."""
+    code = {"X": "-..-", "G": "--.", "1": ".----", "V": "...-", "D": "-..", "E": ".", "I": "..", "W": ".--", "0": "-----", "F": "..-.", "Z": "--..",
+            "P": ".--.", "/": "-..-.", "B": "-...", "J": ".---", "N": "-.", "6": "-....", "2": "..---", "K": "-.-"}
+    out = []
+    for ch in text:
+        if ch == " ":
+            out += [0] * 4
+            continue
+        for e in code[ch]:
+            out += [1] * (3 if e == "-" else 1) + [0]
+        out += [0] * 2
+    return np.array(out + [1] * int(5 / dot) + [0] * int(10 / dot), dtype=np.float32), dot
 
 
 def _aprs_audio():
@@ -3014,6 +3093,10 @@ class SimSDR:
                 ph = self._aprs_ph + np.cumsum(inst)
                 self._aprs_ph = float(ph[-1] % (2 * np.pi))
                 x += amp * np.exp(1j * ph)
+                continue
+            if tone == "CW":
+                key, dot = _cw_keying()
+                x += amp * key[(t / dot).astype(np.int64) % len(key)] * np.exp(2j * np.pi * (df + 600.0) * t)
                 continue
             if tone < 0:   # AM al 70%
                 x += amp * (1 + 0.7 * np.sin(2 * np.pi * -tone * t)) * np.exp(2j * np.pi * df * t)
@@ -5450,7 +5533,11 @@ SCAN_BLOCK = 196_608        # 96 ms a 2.048 MS/s: tre volte la pausa di 32,5 ms 
 SCAN_SEGS = 12              # della media di prima (stima del livello più stabile); 12 pezzi da 8 ms
 SCAN_SETTLE = 16_384        # campioni scartati dopo ogni cambio di frequenza
 SCAN_NFFT = 2048            # 1 kHz per bin
-ANALOG = ("FM", "AM", "APRS")   # APRS: audio FM, i pacchetti li decodifica Dire Wolf
+ANALOG = ("FM", "AM", "CW", "APRS")   # APRS: audio FM, i pacchetti li decodifica Dire Wolf
+PEAK_MODES = ("AM", "CW")   # la potenza sta nella portante: lo SNR si misura sul bin più forte
+CW_BW = 6_000       # in CW la banda è fissa: la nota si cerca fino a 2,4 kHz dalla frequenza impostata
+CW_NFFT = 4096      # 59 Hz per bin: circa 6 dB di sensibilità in più rispetto ai 234 Hz degli altri modi
+CW_HANG_S = 2.0     # lo squelch resta aperto nelle pause tra i punti, le lettere e le parole
 DIGITAL = {"DMR", "DMRDM", "DSTAR", "YSF", "M17", "NXDN48", "NXDN96", "DPMR"}
 AUTO_WAIT_S = 6.5   # in AUTO: secondi di segnale senza sincronismo digitale prima di segnare "FM o non riconosciuto"
 
@@ -5526,7 +5613,11 @@ class ListenChain:
         self.am_rms = None
 
     def __init__(self, freq, mode, bw, offset):
+        if mode == "CW":
+            bw = CW_BW
         self.freq, self.mode, self.bw, self.offset = freq, mode, bw, offset
+        self.cw = dsp.CWDemod(CHAN_FS, 0.4 * bw) if mode == "CW" else None
+        self.cw_open = 0.0          # CW: ultimo istante con la nota sopra lo squelch
         self.lvl = None             # livello del canale in dBFS (S-meter)
         self.tried_legacy = False   # AUTO: già fatta la seconda prova con -fa
         self.tried_ft = False       # AUTO: già fatta la prova con -ft partendo da -fa
@@ -5536,7 +5627,7 @@ class ListenChain:
         # 240 kHz con 81 coefficienti, lascia entrare il canale accanto: con un DMR vicino 10 dB più forte i
         # simboli sbagliati erano il 3,8%, con 20 dB il 19% (dsd-fme perde il sincronismo); con questo 0,1%
         self.ch2 = None
-        if mode != "AM" and bw <= 16_000:
+        if mode not in PEAK_MODES and bw <= 16_000:
             self.ch2 = dsp.DecimatingFIR(dsp.lowpass(float(np.clip(bw * 0.42, 2600.0, 7000.0)), 48_000, 127),
                                          1, np.complex64)
         self.fm = dsp.FMDemod()
@@ -6460,7 +6551,11 @@ class Engine(threading.Thread):
         dt = LISTEN_BLOCK / LISTEN_FS
         p = dsp.psd(x, LISTEN_NFFT)
         floor = dsp.noise_floor(p)
-        snr = float(dsp.channels_snr(p, LISTEN_FS, [-c.offset + c.afc], c.bw, floor, peak=c.mode == "AM")[0])
+        if c.mode == "CW":
+            pc = dsp.psd(x, CW_NFFT)
+            snr = float(dsp.channels_snr(pc, LISTEN_FS, [-c.offset], c.bw, dsp.noise_floor(pc), peak=True)[0])
+        else:
+            snr = float(dsp.channels_snr(p, LISTEN_FS, [-c.offset + c.afc], c.bw, floor, peak=c.mode == "AM")[0])
         lvl = dsp.channel_dbfs(p, LISTEN_FS, -c.offset + c.afc, c.bw)
         c.lvl = lvl if c.lvl is None else 0.7 * c.lvl + 0.3 * lvl     # S-meter un po' smorzato
 
@@ -6495,9 +6590,14 @@ class Engine(threading.Thread):
         else:
             sq = thr
             c.sq = None
-        is_open = snr >= sq
+        is_open = tone = snr >= sq
+        if c.mode == "CW":
+            if tone:
+                c.cw_open = now
+            is_open = now - c.cw_open < CW_HANG_S
         c.is_open = is_open
-        c.last_snr = snr
+        if c.mode != "CW" or tone:
+            c.last_snr = snr            # in CW resta quello dell'ultima nota, non della pausa
         c.last_detected = None
         c.open_time = c.open_time + dt if is_open else max(0.0, c.open_time - dt)
         digital = self.decoder.recent_sync(1.5)
@@ -6549,6 +6649,9 @@ class Engine(threading.Thread):
             else:
                 c.am_rms = 0.5 * c.am_rms + 0.5 * r if r > c.am_rms else 0.9 * c.am_rms + 0.1 * r
             gain = float(np.clip(11000.0 / c.am_rms, 18000.0, 72000.0))
+        elif c.mode == "CW":
+            audio = c.cw.process(y, tone)
+            gain = 14000.0
         else:
             audio = c.hp.process(c.aud.process(d))
             gain = 60000.0
@@ -6561,7 +6664,7 @@ class Engine(threading.Thread):
             self.ev.audio(16000, pcm)
             if c.fm_call is None:
                 c.fm_call = {"uid": f"f{next(self._fm_uid)}", "slot": "0", "start": now, "last": now,
-                             "mode": c.mode if c.mode in ("AM", "APRS") else "FM", "enc": False}
+                             "mode": c.mode if c.mode in ("AM", "CW", "APRS") else "FM", "enc": False}
                 if self.recorder is not None and self.recorder.enabled(fm=True):
                     self.recorder.start(c.fm_call["uid"], now)
             c.fm_call["last"] = now
@@ -6594,7 +6697,8 @@ class Engine(threading.Thread):
             self._hold_step(now, snr, thr, detected)
         c.last_detected = detected
 
-        self._emit_status(snr=snr, open_=is_open, detected=detected)
+        # in CW, a squelch aperto, l'S-meter non cade a ogni pausa tra punti e linee
+        self._emit_status(snr=c.last_snr if c.mode == "CW" and is_open else snr, open_=is_open, detected=detected)
         if now - self._last_spec > 0.25:
             self._last_spec = now
             self.ev.emit({"t": "spectrum", "center": c.freq + c.offset, "span": LISTEN_FS,
@@ -6672,7 +6776,7 @@ class Engine(threading.Thread):
         segs = dsp.psd_segments(x, SCAN_NFFT, SCAN_SEGS)
         p = dsp.patch_dc(segs.mean(axis=0))
         floor = dsp.noise_floor(p)
-        peak = [ch.bank.get("mode") == "AM" for ch in chans]
+        peak = [ch.bank.get("mode") in PEAK_MODES for ch in chans]
         snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=peak)
         # segnali a burst (DMR in diretta, dPMR a pacchetti): la media sui 48 ms li attenua fino a 10 dB.
         # Si guarda anche il pezzo da 8 ms più forte, con 2 dB di margine contro i picchi di rumore
@@ -6808,7 +6912,7 @@ class Engine(threading.Thread):
                     break
             self.sdr.center_freq = int(wc + delta)
             snr2 = self._measure(fs, o2, [bws[k] for k in group],
-                                 [chans[k].bank.get("mode") == "AM" for k in group])
+                                 [chans[k].bank.get("mode") in PEAK_MODES for k in group])
             for i, k in enumerate(group):
                 ok = snr2 is not None and float(snr2[i]) >= thr - 3.0
                 res[k] = ok
@@ -6886,7 +6990,8 @@ class Engine(threading.Thread):
             return
         elif ms["sig_start"] is None:
             # niente segnale: breve ascolto (più lungo nei modi digitali) e si passa oltre
-            if now - ms["t0"] > (0.5 if c.mode in ANALOG else 0.8):
+            # (in CW di più: tra una parola e l'altra la portante manca anche per un secondo)
+            if now - ms["t0"] > (1.5 if c.mode == "CW" else 0.5 if c.mode in ANALOG else 0.8):
                 self._memscan_next(now)
         elif now - ms["last_open"] > resume or (dwell > 0 and now - ms["sig_start"] > dwell):
             self._memscan_next(now)
@@ -6911,7 +7016,7 @@ class Engine(threading.Thread):
         """Banchi digitali (DMR, NXDN, D-STAR...): un segnale vale solo se il decoder ne trova il
         sincronismo. In AUTO solo con l'opzione «solo digitali confermati»."""
         m = bank.get("mode")
-        if m in ("FM", "AM", "APRS") or bank.get("prio"):
+        if m in ANALOG or bank.get("prio"):
             return False
         if m == "AUTO":
             return bool(self.cfg.section("scan").get("digital_only", False))
@@ -7028,7 +7133,7 @@ class Engine(threading.Thread):
                 return None
             p = dsp.patch_dc(dsp.psd(x, SCAN_NFFT))
             floor = dsp.noise_floor(p)
-            snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=[c.bank["mode"] == "AM" for c in wch])
+            snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=[c.bank["mode"] in PEAK_MODES for c in wch])
             for c, snr in zip(wch, snrs):
                 snr = float(snr)
                 lim = c.bank["sq"] if c.bank["sq"] is not None else thr
@@ -10632,7 +10737,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.17</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.18</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -10717,6 +10822,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
   </div>
   <p class="hint">DMR: traffico via ripetitore. DMR diretto/DCDM: simplex tra radio, anche con i due slot attivi (Dual Capacity Direct Mode), mostrati come D1 e D2.</p>
   <p class="hint">AM: banda aeronautica civile (118-137 MHz, canali da 8,33 kHz) e militare (225-400 MHz).</p>
+  <p class="hint">CW: telegrafia, per esempio i beacon. Spectra trova da sola la nota fino a 2,4 kHz sopra o sotto la frequenza impostata e la porta a 700 Hz; la Banda qui non conta.</p>
   <p class="hint">FM: audio analogico demodulato nel Raspberry. DMR, D-STAR, YSF, M17, NXDN, dPMR: audio decodificato da dsd-fme.
   AUTO: riconosce il modo ogni volta dal segnale: prova prima DMR, YSF e P25 (dsd-fme -ft), dopo 3 secondi D-STAR e NXDN (-fa); se non trova sincronismi digitali fa sentire l'FM e dopo circa 6 secondi segna la sessione come «FM o non riconosciuto».</p>
   <h3>Ultime chiamate</h3>
@@ -11602,7 +11708,7 @@ cat > static/app.js <<'__SPECTRA_FINE_FILE__'
 'use strict';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const MODE_LABEL = { APRS: 'APRS', 'FM?': 'FM o non riconosciuto', FM: 'FM', AM: 'AM', AUTO: 'AUTO', DMR: 'DMR', DMRDM: 'DMR diretto/DCDM', DSTAR: 'D-STAR', YSF: 'YSF (C4FM)', M17: 'M17', NXDN48: 'NXDN48', NXDN96: 'NXDN96', DPMR: 'dPMR', NXDN: 'NXDN', P25: 'P25' };
+const MODE_LABEL = { APRS: 'APRS', 'FM?': 'FM o non riconosciuto', FM: 'FM', AM: 'AM', CW: 'CW', AUTO: 'AUTO', DMR: 'DMR', DMRDM: 'DMR diretto/DCDM', DSTAR: 'D-STAR', YSF: 'YSF (C4FM)', M17: 'M17', NXDN48: 'NXDN48', NXDN96: 'NXDN96', DPMR: 'dPMR', NXDN: 'NXDN', P25: 'P25' };
 const STATE_LABEL = { sonde: 'RADIOSONDE', memscan: 'MEMORIE', paused: 'PAUSA', dab: 'DAB', dabscan: 'RICERCA DAB', iq: 'REGISTRAZIONE IQ', calib: 'CALIBRAZIONE', acars: 'ACARS', adsb: 'ADS-B', idle: 'FERMO', listen: 'ASCOLTO', scan: 'SCANSIONE', hold: 'SEGNALE', wait: 'ATTESA CHIAVETTA' };
 let CFG = null, MODES = [], STATUS = {}, lastSweep = null, lastSpec = null;
 
@@ -11997,7 +12103,7 @@ function curParams() {
   };
 }
 const SLOT_LABEL = { both: 'entrambi', 1: 'TS1', 2: 'TS2' };
-const isDigital = m => !['FM', 'AM', 'APRS'].includes(m);
+const isDigital = m => !['FM', 'AM', 'CW', 'APRS'].includes(m);
 function paramText(p) {
   return `${(+p.freq_mhz).toFixed(5)} MHz · ${MODE_LABEL[p.mode] || p.mode} · ${String(p.bw_khz).replace('.', ',')} kHz · squelch ${p.auto_squelch ? 'automatico' : String(p.squelch_db).replace('.', ',') + ' dB'}${isDigital(p.mode) ? ' · slot ' + SLOT_LABEL[p.dmr_slot] : ''}`;
 }

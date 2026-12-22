@@ -100,6 +100,64 @@ class FMDemod:
         return np.angle(xx[1:] * np.conj(xx[:-1])).astype(np.float32)
 
 
+class CWDemod:
+    """Telegrafia: cerca la portante attorno alla frequenza impostata, la porta su una nota fissa di
+    700 Hz e la passa in un filtro stretto (400 Hz). Ingresso complesso a 48 kHz, uscita audio a 16 kHz.
+    Trovata la nota resta su quella e ne segue solo la deriva lenta; dopo RELOCK_S di silenzio ricomincia."""
+    PITCH = 700.0
+    RELOCK_S = 5.0
+
+    def __init__(self, fs, search_hz):
+        self.fs, self.search = fs, float(search_hz)
+        self.mixer = Mixer(0.0, fs)
+        self.dec = DecimatingFIR(lowpass(3000, fs, 63), 3, np.complex64)
+        self.narrow = DecimatingFIR(lowpass(200, fs / 3, 255), 1, np.complex64)
+        self.bfo = Mixer(self.PITCH, fs / 3)
+        self.f = None               # scostamento della nota dalla frequenza impostata (Hz)
+        self.fine = False
+        self.quiet = 0.0
+        self.level = None
+
+    def _steady(self, y):
+        """Vero se la nota c'è in tutto il blocco (potenza simile in ogni ottavo)."""
+        z = y * np.exp(-2j * np.pi * self.f / self.fs * np.arange(len(y)))
+        n = len(z) // 8
+        a = np.abs(z[:8 * n].reshape(8, n).mean(axis=1))
+        return bool(a.min() > 0.6 * a.max())
+
+    def _peak(self, y, center, width):
+        w = np.hanning(len(y)).astype(np.float32)
+        X = np.abs(np.fft.fft(y * w))
+        fr = np.fft.fftfreq(len(y), 1.0 / self.fs)
+        X[np.abs(fr - center) > width] = 0.0
+        # a parità di forza vince la nota più vicina alla frequenza impostata (3 dB per kHz)
+        return float(fr[np.argmax(X * 10.0 ** (-3.0 * np.abs(fr) / 1000.0 / 20.0))])
+
+    def process(self, y, tone):
+        if tone:
+            self.quiet = 0.0
+            if self.f is None:
+                self.f = self._peak(y, 0.0, self.search)
+                self.fine = False
+            elif self._steady(y):
+                # misura buona solo a nota ferma per tutto il blocco: i fronti dei punti la sposterebbero
+                k = 0.1 if self.fine else 1.0
+                self.f += k * (self._peak(y, self.f, 100.0) - self.f)
+                self.fine = True
+            self.mixer.set_shift(-self.f)
+        else:
+            self.quiet += len(y) / self.fs
+            if self.quiet > self.RELOCK_S:
+                self.f = self.level = None
+        z = self.narrow.process(self.dec.process(self.mixer.process(y)))
+        if tone:
+            # il volume segue la nota, non il rumore delle pause: sale subito, scende piano
+            pk = float(np.percentile(np.abs(z), 90)) + 1e-9
+            self.level = pk if self.level is None or pk > self.level else 0.95 * self.level + 0.05 * pk
+        a = self.bfo.process(z).real / (self.level or float(np.abs(z).max()) + 1e-9)
+        return np.clip(a, -1.5, 1.5).astype(np.float32)
+
+
 _windows = {}
 
 

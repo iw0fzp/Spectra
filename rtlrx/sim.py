@@ -14,7 +14,23 @@ CARRIERS = [
     (433_500_000, 0.6, 15.0, 0.6, 1000.0),
     (446_031_250, 0.9, 30.0, 0.35, 900.0),
     (144_800_000, 0.8, 1e9, 1.0, "APRS"),     # APRS 1200 baud (audio di prova creato con gen_packets)
+    (432_420_000, 0.25, 1e9, 1.0, "CW"),       # beacon in telegrafia, 12 parole al minuto, 600 Hz più in alto
 ]
+
+
+def _cw_keying(text="VVV DE XX0XX/B XX0XX/B JN61GV", dot=0.1):
+    """Manipolazione del beacon simulato, un valore ogni punto: messaggio, 5 s di portante, 10 s di pausa."""
+    code = {"X": "-..-", "G": "--.", "1": ".----", "V": "...-", "D": "-..", "E": ".", "I": "..", "W": ".--", "0": "-----", "F": "..-.", "Z": "--..",
+            "P": ".--.", "/": "-..-.", "B": "-...", "J": ".---", "N": "-.", "6": "-....", "2": "..---", "K": "-.-"}
+    out = []
+    for ch in text:
+        if ch == " ":
+            out += [0] * 4
+            continue
+        for e in code[ch]:
+            out += [1] * (3 if e == "-" else 1) + [0]
+        out += [0] * 2
+    return np.array(out + [1] * int(5 / dot) + [0] * int(10 / dot), dtype=np.float32), dot
 
 
 def _aprs_audio():
@@ -102,6 +118,10 @@ class SimSDR:
                 ph = self._aprs_ph + np.cumsum(inst)
                 self._aprs_ph = float(ph[-1] % (2 * np.pi))
                 x += amp * np.exp(1j * ph)
+                continue
+            if tone == "CW":
+                key, dot = _cw_keying()
+                x += amp * key[(t / dot).astype(np.int64) % len(key)] * np.exp(2j * np.pi * (df + 600.0) * t)
                 continue
             if tone < 0:   # AM al 70%
                 x += amp * (1 + 0.7 * np.sin(2 * np.pi * -tone * t)) * np.exp(2j * np.pi * df * t)

@@ -2,6 +2,10 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Modo CW (v7.18): telegrafia in Ascolto, nelle memorie e nei banchi, per esempio per i beacon. Spectra cerca la nota
+fino a 2,4 kHz sopra o sotto la frequenza impostata (l'errore della chiavetta non conta), la porta a 700 Hz e la
+ascolta con un filtro di 400 Hz; lo squelch resta aperto nelle pause tra le lettere e le parole. La Banda in CW è fissa.
+
 Niente più segnali «ripiegati» in ascolto (v7.17): in ascolto la chiavetta lavorava a 240 kS/s, dove il filtro
 interno dell'RTL2832 lascia entrare segnali lontani fino a qualche MHz, che ricomparivano su altre frequenze a passi
 di 240 kHz (un segnale forte veniva sentito e decodificato anche su altri canali). Ora la chiavetta

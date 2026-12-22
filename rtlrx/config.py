@@ -5,7 +5,7 @@ import os
 import threading
 import uuid
 
-MODES = ["FM", "AM", "APRS", "AUTO", "DMR", "DMRDM", "DSTAR", "YSF", "M17", "NXDN48", "NXDN96", "DPMR"]
+MODES = ["FM", "AM", "CW", "APRS", "AUTO", "DMR", "DMRDM", "DSTAR", "YSF", "M17", "NXDN48", "NXDN96", "DPMR"]
 
 DEFAULT = {
     "general": {

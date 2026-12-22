@@ -128,6 +128,7 @@ chiavetta: mentre sono attivi, ascolto e scansione si fermano e ripartono quando
   |---|---|
   | FM | ponti e simplex analogici, PMR446, servizi |
   | AM | banda aeronautica civile (118-137 MHz, canali da 8,33 kHz) e militare (225-400 MHz) |
+  | CW | telegrafia, per esempio i beacon: trova la nota fino a 2,4 kHz dalla frequenza e la porta a 700 Hz |
   | DMR | DMR via ripetitore (due slot) |
   | DMR diretto/DCDM | DMR simplex tra radio, anche con due slot attivi (D1 e D2) |
   | D-STAR, YSF, M17, NXDN48, NXDN96, dPMR | modi digitali decodificati da dsd-fme |

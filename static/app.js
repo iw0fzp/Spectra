@@ -1,7 +1,7 @@
 'use strict';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const MODE_LABEL = { APRS: 'APRS', 'FM?': 'FM o non riconosciuto', FM: 'FM', AM: 'AM', AUTO: 'AUTO', DMR: 'DMR', DMRDM: 'DMR diretto/DCDM', DSTAR: 'D-STAR', YSF: 'YSF (C4FM)', M17: 'M17', NXDN48: 'NXDN48', NXDN96: 'NXDN96', DPMR: 'dPMR', NXDN: 'NXDN', P25: 'P25' };
+const MODE_LABEL = { APRS: 'APRS', 'FM?': 'FM o non riconosciuto', FM: 'FM', AM: 'AM', CW: 'CW', AUTO: 'AUTO', DMR: 'DMR', DMRDM: 'DMR diretto/DCDM', DSTAR: 'D-STAR', YSF: 'YSF (C4FM)', M17: 'M17', NXDN48: 'NXDN48', NXDN96: 'NXDN96', DPMR: 'dPMR', NXDN: 'NXDN', P25: 'P25' };
 const STATE_LABEL = { sonde: 'RADIOSONDE', memscan: 'MEMORIE', paused: 'PAUSA', dab: 'DAB', dabscan: 'RICERCA DAB', iq: 'REGISTRAZIONE IQ', calib: 'CALIBRAZIONE', acars: 'ACARS', adsb: 'ADS-B', idle: 'FERMO', listen: 'ASCOLTO', scan: 'SCANSIONE', hold: 'SEGNALE', wait: 'ATTESA CHIAVETTA' };
 let CFG = null, MODES = [], STATUS = {}, lastSweep = null, lastSpec = null;
 
@@ -396,7 +396,7 @@ function curParams() {
   };
 }
 const SLOT_LABEL = { both: 'entrambi', 1: 'TS1', 2: 'TS2' };
-const isDigital = m => !['FM', 'AM', 'APRS'].includes(m);
+const isDigital = m => !['FM', 'AM', 'CW', 'APRS'].includes(m);
 function paramText(p) {
   return `${(+p.freq_mhz).toFixed(5)} MHz · ${MODE_LABEL[p.mode] || p.mode} · ${String(p.bw_khz).replace('.', ',')} kHz · squelch ${p.auto_squelch ? 'automatico' : String(p.squelch_db).replace('.', ',') + ' dB'}${isDigital(p.mode) ? ' · slot ' + SLOT_LABEL[p.dmr_slot] : ''}`;
 }
