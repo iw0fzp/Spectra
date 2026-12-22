@@ -278,3 +278,6 @@ button.mscan.off { color: #f08a8a; border-color: #7a3333; opacity: .85; }
 .cwtext { flex: 1; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
 .cwtext span { color: #ffd166; font-size: 18px; letter-spacing: .08em; white-space: pre; }
 .cwclear { padding: 2px 8px; font-size: 12px; }
+
+.warnrow { background: rgba(255, 170, 0, .12); border: 1px solid rgba(255, 170, 0, .45); border-radius: 8px; padding: 6px 10px; color: #ffcf66; align-items: center; }
+.gainfind { border-top: 1px solid var(--line, #2a2f36); padding-top: 8px; }

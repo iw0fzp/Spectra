@@ -338,7 +338,9 @@ non viene decodificato.
 
 **Impostazioni principali**
 
-- **Guadagno**: in dB o «auto». Per lo scanner è meglio un valore fisso (vedi capitolo 21).
+- **Guadagno**: in dB o «auto». Per lo scanner è meglio un valore fisso (vedi capitolo 21). **Trova il guadagno
+  giusto** prova i guadagni dal più alto in giù sulla frequenza d'ascolto e sulle finestre della scansione con i
+  segnali più forti, e propone il più alto senza saturazione; **Applica** lo imposta.
 - **Correzione PPM**: errore di frequenza della chiavetta.
 - **Soglia SNR** dello scanner e **Squelch** dell'ascolto.
 - **Squelch automatico**.
@@ -432,6 +434,12 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 
 ## 21. Messa a punto
 
+- **Saturazione.** Con un trasmettitore forte vicino (per esempio un ripetitore a pochi metri) la chiavetta
+  satura: il suo convertitore è a 8 bit e, oltre il fondo scala, crea copie false della trasmissione su altre
+  frequenze (intermodulazione). Spectra lo segnala sotto la frequenza con «⚠ Chiavetta saturata» e la percentuale
+  di campioni a fondo scala; il pulsante accanto avvia la ricerca del guadagno giusto. Se anche il guadagno più
+  basso non basta serve un attenuatore da 10-20 dB sull'antenna. Per capire se una copia è falsa c'è la Verifica
+  segnale doppio (capitolo 5).
 - **Guadagno.** Per lo scanner è meglio un valore fisso, per esempio 30-40 dB, invece di «auto»: evita che
   segnali forti vicini (radio FM, cercapersone) assordino la chiavetta. Con antenne esterne in zone affollate
   scendi a 20-28 dB.
@@ -449,6 +457,7 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 | Problema | Cosa fare |
 |---|---|
 | «usb_claim_interface error -6» o chiavetta occupata | È attivo il driver della TV digitale o un altro programma usa la chiavetta (rtl_tcp, OpenWebRX). Scollega e ricollega la chiavetta, o riavvia. |
+| La stessa trasmissione si sente su più frequenze | Quasi sempre la chiavetta è saturata da un trasmettitore vicino: guarda l'avviso «Chiavetta saturata», usa Trova il guadagno giusto e la Verifica segnale doppio. |
 | La chiavetta si stacca da sola | Quasi sempre è l'alimentatore: guarda Impostazioni → Raspberry → Alimentazione e temperatura e usa quello ufficiale da 3 A. |
 | Audio a scatti | Wi-Fi debole tra telefono e Raspberry: avvicinati o usa il cavo di rete. |
 | Nessun audio | Premi 🔇 Audio spento in alto; controlla lo squelch. |

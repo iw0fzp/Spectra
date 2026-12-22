@@ -204,6 +204,8 @@ class Engine(threading.Thread):
         self._aq = None
         self._abuf = np.empty(0, np.complex64)
         self.async_drops = 0
+        self.clip_listen = 0.0      # frazione di campioni a fondo scala in ascolto (media breve)
+        self.clip_win = {}          # ... per ogni finestra della scansione (ultima misura)
         self._next_retry = 0.0
         self._retry_quiet = False
 
@@ -250,6 +252,8 @@ class Engine(threading.Thread):
         g = d.get("gain", "auto")
         # S-meter: serve un guadagno fisso, con il guadagno automatico il livello non è stimabile
         self._gain_db = None if str(g).lower() == "auto" else float(g)
+        self.clip_win = {}
+        self.clip_listen = 0.0
         self._lvl_cal = float(d.get("level_cal_db", -50.0))
         self._lvl_ok = bool(d.get("level_calibrated", False))
         try:
@@ -347,6 +351,23 @@ class Engine(threading.Thread):
         out, self._abuf = self._abuf[:n], self._abuf[n:]
         return out
 
+    def _note_clip(self, x, win=None):
+        """Saturazione della chiavetta: campioni con I o Q a fondo scala (l'ADC è a 8 bit).
+        In ascolto media breve; in scansione l'ultima misura di ogni finestra (conta la peggiore)."""
+        if x is None or len(x) == 0:
+            return
+        k = x[:: max(1, len(x) // 32768)]
+        f = float(np.mean((np.abs(k.real) > 0.98) | (np.abs(k.imag) > 0.98)))
+        if win is None:
+            self.clip_listen = 0.6 * self.clip_listen + 0.4 * f
+        else:
+            self.clip_win[win] = f
+
+    def _clip_now(self):
+        if self.state in ("scan", "paused") or (self.state == "memscan" and not self.chain):
+            return max(self.clip_win.values(), default=0.0)
+        return self.clip_listen
+
     def _new_pre(self):
         return dsp.PolyDecimator(dsp.lowpass(100_000, SDR_LISTEN_FS, 127), LISTEN_PRE_D)
 
@@ -355,6 +376,7 @@ class Engine(threading.Thread):
         x = self._read_cont(n * LISTEN_PRE_D)
         if x is None:
             return None
+        self._note_clip(x)
         if getattr(self, "_pre", None) is None:
             self._pre = self._new_pre()
         return self._pre.process(x)
@@ -453,10 +475,10 @@ class Engine(threading.Thread):
             if name in ("listen", "scan") and self.state == "acars":
                 self._stop_acars()
             if name in ("listen", "scan", "acars_start", "dab_start", "dab_scan", "sonde_start", "calibrate",
-                        "iq_record", "memscan", "dupcheck") and self.state == "adsb":
+                        "iq_record", "memscan", "dupcheck", "gainfind") and self.state == "adsb":
                 self._stop_adsb()
             if name in ("listen", "scan", "acars_start", "dab_start", "dab_scan", "calibrate", "iq_record",
-                        "dupcheck") and self.state == "sonde":
+                        "dupcheck", "gainfind") and self.state == "sonde":
                 self._stop_sonde()
             if name in ("listen", "scan", "acars_start") and self.state == "dab":
                 self._stop_dab()
@@ -464,6 +486,8 @@ class Engine(threading.Thread):
                 self._calibrate(arg)
             elif name == "dupcheck":
                 self._dupcheck(arg)
+            elif name == "gainfind":
+                self._gain_find(arg)
             elif name == "iq_record":
                 self._iq_record(arg)
             elif name == "dab_start":
@@ -709,6 +733,100 @@ class Engine(threading.Thread):
                           "msg": f"Portante non abbastanza forte o stabile ({len(vals)} misure valide su 6 "
                                  "necessarie). Scegli un segnale più forte o allunga la durata."})
         finish()
+
+    # --- ricerca del guadagno giusto ----------------------------------------------
+    # Con un segnale forte vicino (es. un ripetitore a pochi metri) la chiavetta, con l'ADC a 8 bit, va in
+    # saturazione e crea copie false su altre frequenze (intermodulazione). Si cerca il guadagno più alto che
+    # lascia margine: nessun campione a fondo scala e il picco del segnale sotto l'80% della scala, sulle
+    # sintonie dove arrivano i segnali più forti (finestre della scansione e frequenza d'ascolto).
+    def _gain_probe(self, center, fs=2_048_000, reads=3):
+        self._set_fs(fs)
+        self.sdr.center_freq = int(center)
+        if self._read(SCAN_SETTLE) is None:
+            return None
+        xs = []
+        for _ in range(reads):
+            x = self._read(SCAN_BLOCK)
+            if x is None:
+                return None
+            xs.append(x)
+        x = np.concatenate(xs)
+        a = np.maximum(np.abs(x.real), np.abs(x.imag))
+        return float(np.mean(a > 0.98)), float(np.percentile(a, 99.99))
+
+    def _gain_find(self, a):
+        listen_f = self.chain.freq if self.chain is not None else None
+        finish = self._suspend()
+        ev = lambda **k: self.ev.emit(dict(k, t="gainfind"))     # noqa: E731
+        if not self._open():
+            ev(phase="error", msg="Chiavetta non disponibile.")
+            finish()
+            return
+        self.state = "calib"
+        self._emit_status(force=True)
+        g_conf = self.cfg.section("device").get("gain", "auto")
+        gains = sorted(set(float(g) for g in (getattr(self.sdr, "valid_gains_db", None) or
+                                                 [0.0, 9.0, 19.7, 29.7, 38.6, 49.6])))
+        cancel = ("gainfind_cancel", "stop", "scan", "listen", "acars_start")
+        try:
+            # sintonie da provare: la frequenza d'ascolto e le finestre della scansione
+            centers = []
+            if listen_f:
+                centers.append(listen_f + int(self.cfg.section("device").get("offset_hz", 60000)))
+            if self.plan_dirty or self.plan is None:
+                self._build_plan()
+            wins = [w[0] for w in (self.plan or [])]
+            # con il guadagno più alto in prova si trovano le finestre con i segnali più forti
+            self.sdr.gain = gains[-1]
+            scored = []
+            for i, wc in enumerate(wins):
+                if self._cancel_requested(cancel):
+                    ev(phase="error", msg="Ricerca annullata.")
+                    return
+                m = self._gain_probe(wc, reads=1)
+                if m is None:
+                    ev(phase="error", msg="Errore di lettura dalla chiavetta.")
+                    return
+                scored.append((m[0], m[1], wc))     # prima la saturazione, poi il picco
+                ev(phase="measure", step="finestre", n=i + 1, need=len(wins))
+            scored.sort(reverse=True)
+            centers += [wc for _cl, _pk, wc in scored[:4]]
+            if not centers:
+                ev(phase="error", msg="Nessuna frequenza da provare: attiva un banco o ascolta una frequenza.")
+                return
+            table, best = [], None
+            for gi, g in enumerate(reversed(gains)):
+                if self._cancel_requested(cancel):
+                    ev(phase="error", msg="Ricerca annullata.")
+                    return
+                self.sdr.gain = g
+                worst_clip, worst_pk = 0.0, 0.0
+                for c in centers:
+                    m = self._gain_probe(c)
+                    if m is None:
+                        ev(phase="error", msg="Errore di lettura dalla chiavetta.")
+                        return
+                    worst_clip, worst_pk = max(worst_clip, m[0]), max(worst_pk, m[1])
+                table.append({"gain": g, "clip_pct": round(100 * worst_clip, 3), "peak": round(worst_pk, 2)})
+                ev(phase="measure", step="guadagni", n=gi + 1, need=len(gains), gain=g)
+                if worst_clip == 0.0 and worst_pk <= 0.8:
+                    best = g
+                    break
+            res = {"table": table, "centers": [round(c / 1e6, 4) for c in centers], "current": g_conf}
+            if best is None:
+                res.update(best=gains[0], msg="Anche con il guadagno più basso la chiavetta resta vicina alla "
+                           "saturazione: il segnale è troppo forte. Serve un attenuatore (10-20 dB) sull'antenna "
+                           "oppure un'antenna meno esposta verso il trasmettitore.")
+            else:
+                res.update(best=best, msg=f"Guadagno consigliato: {best} dB (il più alto senza saturazione, con "
+                           "margine). Premi Applica per usarlo.")
+            ev(phase="done", **res)
+        finally:
+            try:
+                self.sdr.gain = "auto" if str(g_conf).lower() == "auto" else float(g_conf)
+            except Exception:  # noqa: BLE001
+                pass
+            finish()
 
     # --- verifica di un segnale doppio --------------------------------------------
     # Una trasmissione sentita su due frequenze può essere: (a) un difetto della chiavetta che dipende
@@ -1453,6 +1571,7 @@ class Engine(threading.Thread):
         x = self._read(SCAN_BLOCK)
         if x is None:
             return
+        self._note_clip(x, wc)
         now = time.time()
         segs = dsp.psd_segments(x, SCAN_NFFT, SCAN_SEGS)
         p = dsp.patch_dc(segs.mean(axis=0))
@@ -1893,6 +2012,9 @@ class Engine(threading.Thread):
                                tone_hz=None if self.chain.cw.f is None else round(self.chain.cw.f))
             s["calls"] = self._active_calls(now)
         s["skipped"] = sorted(f for f, t in self.temp_skip.items() if t > now)
+        if self.state in ("listen", "hold", "scan", "memscan", "paused"):
+            s["clip_pct"] = round(100.0 * self._clip_now(), 2)
+            s["gain"] = self.cfg.section("device").get("gain", "auto")
         if self.sim and self.sdr is not None:
             s["sim_lost_s"] = round(getattr(self.sdr, "lost_s", 0.0), 2)
         if self.async_drops:

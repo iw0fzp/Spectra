@@ -1145,6 +1145,16 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
         engine.command("dupcheck", {"f1": f1, "f2": f2, "bw": bw})
         return web.json_response({"ok": True})
 
+    @routes.post("/api/gainfind")
+    async def gainfind(request):
+        engine.command("gainfind", {})
+        return web.json_response({"ok": True})
+
+    @routes.post("/api/gainfind/cancel")
+    async def gainfind_cancel(request):
+        engine.command("gainfind_cancel")
+        return web.json_response({"ok": True})
+
     @routes.post("/api/dupcheck/cancel")
     async def dupcheck_cancel(request):
         engine.command("dupcheck_cancel")

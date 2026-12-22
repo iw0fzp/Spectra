@@ -14,7 +14,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.21</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.22</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -44,6 +44,7 @@
   <div id="dCalls" class="calls"></div>
   <div id="dCw" class="cwline" hidden><span id="cwMeta" class="cwmeta"></span><span id="cwText" class="cwtext"></span><button id="btnCwClear" class="cwclear" title="Cancella il testo">✕</button></div>
   <div id="dInfo" class="info">&nbsp;</div>
+  <div id="clipWarn" class="row warnrow" hidden><span id="clipTxt"></span> <button id="btnClipFix">Trova il guadagno giusto</button></div>
   <div id="afcSug" class="row" hidden><span id="afcSugTxt" class="muted"></span> <button id="btnAfcApply">Applica</button></div>
   <div class="disp-btns">
     <button id="btnPause" disabled title="Pausa: resta sulla frequenza attuale (o ferma la scansione dov'è); Riprendi: continua da lì">⏸ Pausa</button>
@@ -483,6 +484,11 @@
     <summary>Impostazioni principali</summary>
   <form id="setForm" class="form setform" novalidate>
     <label>Guadagno (dB o "auto")<input name="device.gain"></label>
+    <div class="wide gainfind">
+      <p class="hint">Un segnale molto forte vicino (per esempio un ripetitore a pochi metri) satura la chiavetta, che allora crea copie false su altre frequenze. <b>Trova il guadagno giusto</b> prova i guadagni dal più alto in giù, sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti, e propone il più alto senza saturazione. Dura uno o due minuti.</p>
+      <div class="row"><button type="button" id="btnGainFind">Trova il guadagno giusto</button><button type="button" id="btnGainStop">Annulla</button><span id="gainStatus" class="mono muted"></span></div>
+      <div id="gainResult"></div>
+    </div>
     <label>Correzione PPM<input name="device.ppm" type="number" step="1"></label>
     <label>Soglia SNR (dB, consigliata 10-12)<input name="scan.threshold_db" type="number" step="0.5"></label>
     <label>Squelch (dB)<input name="listen.squelch_db" type="number" step="0.5"></label>

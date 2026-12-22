@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.21, creato da IW0FZP.
+tablet o telefono). Versione 7.22, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -859,7 +859,9 @@ non viene decodificato.
 
 **Impostazioni principali**
 
-- **Guadagno**: in dB o «auto». Per lo scanner è meglio un valore fisso (vedi capitolo 21).
+- **Guadagno**: in dB o «auto». Per lo scanner è meglio un valore fisso (vedi capitolo 21). **Trova il guadagno
+  giusto** prova i guadagni dal più alto in giù sulla frequenza d'ascolto e sulle finestre della scansione con i
+  segnali più forti, e propone il più alto senza saturazione; **Applica** lo imposta.
 - **Correzione PPM**: errore di frequenza della chiavetta.
 - **Soglia SNR** dello scanner e **Squelch** dell'ascolto.
 - **Squelch automatico**.
@@ -953,6 +955,12 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 
 ## 21. Messa a punto
 
+- **Saturazione.** Con un trasmettitore forte vicino (per esempio un ripetitore a pochi metri) la chiavetta
+  satura: il suo convertitore è a 8 bit e, oltre il fondo scala, crea copie false della trasmissione su altre
+  frequenze (intermodulazione). Spectra lo segnala sotto la frequenza con «⚠ Chiavetta saturata» e la percentuale
+  di campioni a fondo scala; il pulsante accanto avvia la ricerca del guadagno giusto. Se anche il guadagno più
+  basso non basta serve un attenuatore da 10-20 dB sull'antenna. Per capire se una copia è falsa c'è la Verifica
+  segnale doppio (capitolo 5).
 - **Guadagno.** Per lo scanner è meglio un valore fisso, per esempio 30-40 dB, invece di «auto»: evita che
   segnali forti vicini (radio FM, cercapersone) assordino la chiavetta. Con antenne esterne in zone affollate
   scendi a 20-28 dB.
@@ -970,6 +978,7 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 | Problema | Cosa fare |
 |---|---|
 | «usb_claim_interface error -6» o chiavetta occupata | È attivo il driver della TV digitale o un altro programma usa la chiavetta (rtl_tcp, OpenWebRX). Scollega e ricollega la chiavetta, o riavvia. |
+| La stessa trasmissione si sente su più frequenze | Quasi sempre la chiavetta è saturata da un trasmettitore vicino: guarda l'avviso «Chiavetta saturata», usa Trova il guadagno giusto e la Verifica segnale doppio. |
 | La chiavetta si stacca da sola | Quasi sempre è l'alimentatore: guarda Impostazioni → Raspberry → Alimentazione e temperatura e usa quello ufficiale da 3 A. |
 | Audio a scatti | Wi-Fi debole tra telefono e Raspberry: avvicinati o usa il cavo di rete. |
 | Nessun audio | Premi 🔇 Audio spento in alto; controlla lo squelch. |
@@ -1010,6 +1019,14 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Saturazione della chiavetta (v7.22): un trasmettitore forte e vicino satura la chiavetta, che ha un convertitore a
+8 bit, e le fa creare copie false della trasmissione su altre frequenze (intermodulazione). Ora Spectra misura sempre la saturazione (in ascolto e per ogni finestra della scansione)
+e, sopra lo 0,1% di campioni a fondo scala, mostra sotto la frequenza l'avviso «⚠ Chiavetta saturata» con il
+pulsante per rimediare. Nuova funzione Impostazioni → Trova il guadagno giusto: prova i guadagni dal più alto in giù
+sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti e propone il più alto senza
+saturazione e con margine (picco sotto l'80% della scala); Applica lo imposta. Se nemmeno il più basso basta,
+consiglia un attenuatore.
 
 Verifica segnale doppio (v7.21): nuova prova in Ascolto per capire perché una trasmissione si sente su più
 frequenze. Misura il segnale grezzo della chiavetta a tre sintonie, nella configurazione dell'ascolto e, con il
@@ -2279,7 +2296,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.21"
+__version__ = "7.22"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -5756,6 +5773,8 @@ class Engine(threading.Thread):
         self._aq = None
         self._abuf = np.empty(0, np.complex64)
         self.async_drops = 0
+        self.clip_listen = 0.0      # frazione di campioni a fondo scala in ascolto (media breve)
+        self.clip_win = {}          # ... per ogni finestra della scansione (ultima misura)
         self._next_retry = 0.0
         self._retry_quiet = False
 
@@ -5802,6 +5821,8 @@ class Engine(threading.Thread):
         g = d.get("gain", "auto")
         # S-meter: serve un guadagno fisso, con il guadagno automatico il livello non è stimabile
         self._gain_db = None if str(g).lower() == "auto" else float(g)
+        self.clip_win = {}
+        self.clip_listen = 0.0
         self._lvl_cal = float(d.get("level_cal_db", -50.0))
         self._lvl_ok = bool(d.get("level_calibrated", False))
         try:
@@ -5899,6 +5920,23 @@ class Engine(threading.Thread):
         out, self._abuf = self._abuf[:n], self._abuf[n:]
         return out
 
+    def _note_clip(self, x, win=None):
+        """Saturazione della chiavetta: campioni con I o Q a fondo scala (l'ADC è a 8 bit).
+        In ascolto media breve; in scansione l'ultima misura di ogni finestra (conta la peggiore)."""
+        if x is None or len(x) == 0:
+            return
+        k = x[:: max(1, len(x) // 32768)]
+        f = float(np.mean((np.abs(k.real) > 0.98) | (np.abs(k.imag) > 0.98)))
+        if win is None:
+            self.clip_listen = 0.6 * self.clip_listen + 0.4 * f
+        else:
+            self.clip_win[win] = f
+
+    def _clip_now(self):
+        if self.state in ("scan", "paused") or (self.state == "memscan" and not self.chain):
+            return max(self.clip_win.values(), default=0.0)
+        return self.clip_listen
+
     def _new_pre(self):
         return dsp.PolyDecimator(dsp.lowpass(100_000, SDR_LISTEN_FS, 127), LISTEN_PRE_D)
 
@@ -5907,6 +5945,7 @@ class Engine(threading.Thread):
         x = self._read_cont(n * LISTEN_PRE_D)
         if x is None:
             return None
+        self._note_clip(x)
         if getattr(self, "_pre", None) is None:
             self._pre = self._new_pre()
         return self._pre.process(x)
@@ -6005,10 +6044,10 @@ class Engine(threading.Thread):
             if name in ("listen", "scan") and self.state == "acars":
                 self._stop_acars()
             if name in ("listen", "scan", "acars_start", "dab_start", "dab_scan", "sonde_start", "calibrate",
-                        "iq_record", "memscan", "dupcheck") and self.state == "adsb":
+                        "iq_record", "memscan", "dupcheck", "gainfind") and self.state == "adsb":
                 self._stop_adsb()
             if name in ("listen", "scan", "acars_start", "dab_start", "dab_scan", "calibrate", "iq_record",
-                        "dupcheck") and self.state == "sonde":
+                        "dupcheck", "gainfind") and self.state == "sonde":
                 self._stop_sonde()
             if name in ("listen", "scan", "acars_start") and self.state == "dab":
                 self._stop_dab()
@@ -6016,6 +6055,8 @@ class Engine(threading.Thread):
                 self._calibrate(arg)
             elif name == "dupcheck":
                 self._dupcheck(arg)
+            elif name == "gainfind":
+                self._gain_find(arg)
             elif name == "iq_record":
                 self._iq_record(arg)
             elif name == "dab_start":
@@ -6261,6 +6302,100 @@ class Engine(threading.Thread):
                           "msg": f"Portante non abbastanza forte o stabile ({len(vals)} misure valide su 6 "
                                  "necessarie). Scegli un segnale più forte o allunga la durata."})
         finish()
+
+    # --- ricerca del guadagno giusto ----------------------------------------------
+    # Con un segnale forte vicino (es. un ripetitore a pochi metri) la chiavetta, con l'ADC a 8 bit, va in
+    # saturazione e crea copie false su altre frequenze (intermodulazione). Si cerca il guadagno più alto che
+    # lascia margine: nessun campione a fondo scala e il picco del segnale sotto l'80% della scala, sulle
+    # sintonie dove arrivano i segnali più forti (finestre della scansione e frequenza d'ascolto).
+    def _gain_probe(self, center, fs=2_048_000, reads=3):
+        self._set_fs(fs)
+        self.sdr.center_freq = int(center)
+        if self._read(SCAN_SETTLE) is None:
+            return None
+        xs = []
+        for _ in range(reads):
+            x = self._read(SCAN_BLOCK)
+            if x is None:
+                return None
+            xs.append(x)
+        x = np.concatenate(xs)
+        a = np.maximum(np.abs(x.real), np.abs(x.imag))
+        return float(np.mean(a > 0.98)), float(np.percentile(a, 99.99))
+
+    def _gain_find(self, a):
+        listen_f = self.chain.freq if self.chain is not None else None
+        finish = self._suspend()
+        ev = lambda **k: self.ev.emit(dict(k, t="gainfind"))     # noqa: E731
+        if not self._open():
+            ev(phase="error", msg="Chiavetta non disponibile.")
+            finish()
+            return
+        self.state = "calib"
+        self._emit_status(force=True)
+        g_conf = self.cfg.section("device").get("gain", "auto")
+        gains = sorted(set(float(g) for g in (getattr(self.sdr, "valid_gains_db", None) or
+                                                 [0.0, 9.0, 19.7, 29.7, 38.6, 49.6])))
+        cancel = ("gainfind_cancel", "stop", "scan", "listen", "acars_start")
+        try:
+            # sintonie da provare: la frequenza d'ascolto e le finestre della scansione
+            centers = []
+            if listen_f:
+                centers.append(listen_f + int(self.cfg.section("device").get("offset_hz", 60000)))
+            if self.plan_dirty or self.plan is None:
+                self._build_plan()
+            wins = [w[0] for w in (self.plan or [])]
+            # con il guadagno più alto in prova si trovano le finestre con i segnali più forti
+            self.sdr.gain = gains[-1]
+            scored = []
+            for i, wc in enumerate(wins):
+                if self._cancel_requested(cancel):
+                    ev(phase="error", msg="Ricerca annullata.")
+                    return
+                m = self._gain_probe(wc, reads=1)
+                if m is None:
+                    ev(phase="error", msg="Errore di lettura dalla chiavetta.")
+                    return
+                scored.append((m[0], m[1], wc))     # prima la saturazione, poi il picco
+                ev(phase="measure", step="finestre", n=i + 1, need=len(wins))
+            scored.sort(reverse=True)
+            centers += [wc for _cl, _pk, wc in scored[:4]]
+            if not centers:
+                ev(phase="error", msg="Nessuna frequenza da provare: attiva un banco o ascolta una frequenza.")
+                return
+            table, best = [], None
+            for gi, g in enumerate(reversed(gains)):
+                if self._cancel_requested(cancel):
+                    ev(phase="error", msg="Ricerca annullata.")
+                    return
+                self.sdr.gain = g
+                worst_clip, worst_pk = 0.0, 0.0
+                for c in centers:
+                    m = self._gain_probe(c)
+                    if m is None:
+                        ev(phase="error", msg="Errore di lettura dalla chiavetta.")
+                        return
+                    worst_clip, worst_pk = max(worst_clip, m[0]), max(worst_pk, m[1])
+                table.append({"gain": g, "clip_pct": round(100 * worst_clip, 3), "peak": round(worst_pk, 2)})
+                ev(phase="measure", step="guadagni", n=gi + 1, need=len(gains), gain=g)
+                if worst_clip == 0.0 and worst_pk <= 0.8:
+                    best = g
+                    break
+            res = {"table": table, "centers": [round(c / 1e6, 4) for c in centers], "current": g_conf}
+            if best is None:
+                res.update(best=gains[0], msg="Anche con il guadagno più basso la chiavetta resta vicina alla "
+                           "saturazione: il segnale è troppo forte. Serve un attenuatore (10-20 dB) sull'antenna "
+                           "oppure un'antenna meno esposta verso il trasmettitore.")
+            else:
+                res.update(best=best, msg=f"Guadagno consigliato: {best} dB (il più alto senza saturazione, con "
+                           "margine). Premi Applica per usarlo.")
+            ev(phase="done", **res)
+        finally:
+            try:
+                self.sdr.gain = "auto" if str(g_conf).lower() == "auto" else float(g_conf)
+            except Exception:  # noqa: BLE001
+                pass
+            finish()
 
     # --- verifica di un segnale doppio --------------------------------------------
     # Una trasmissione sentita su due frequenze può essere: (a) un difetto della chiavetta che dipende
@@ -7005,6 +7140,7 @@ class Engine(threading.Thread):
         x = self._read(SCAN_BLOCK)
         if x is None:
             return
+        self._note_clip(x, wc)
         now = time.time()
         segs = dsp.psd_segments(x, SCAN_NFFT, SCAN_SEGS)
         p = dsp.patch_dc(segs.mean(axis=0))
@@ -7445,6 +7581,9 @@ class Engine(threading.Thread):
                                tone_hz=None if self.chain.cw.f is None else round(self.chain.cw.f))
             s["calls"] = self._active_calls(now)
         s["skipped"] = sorted(f for f, t in self.temp_skip.items() if t > now)
+        if self.state in ("listen", "hold", "scan", "memscan", "paused"):
+            s["clip_pct"] = round(100.0 * self._clip_now(), 2)
+            s["gain"] = self.cfg.section("device").get("gain", "auto")
         if self.sim and self.sdr is not None:
             s["sim_lost_s"] = round(getattr(self.sdr, "lost_s", 0.0), 2)
         if self.async_drops:
@@ -10576,6 +10715,16 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
         engine.command("dupcheck", {"f1": f1, "f2": f2, "bw": bw})
         return web.json_response({"ok": True})
 
+    @routes.post("/api/gainfind")
+    async def gainfind(request):
+        engine.command("gainfind", {})
+        return web.json_response({"ok": True})
+
+    @routes.post("/api/gainfind/cancel")
+    async def gainfind_cancel(request):
+        engine.command("gainfind_cancel")
+        return web.json_response({"ok": True})
+
     @routes.post("/api/dupcheck/cancel")
     async def dupcheck_cancel(request):
         engine.command("dupcheck_cancel")
@@ -11190,7 +11339,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.21</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.22</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -11220,6 +11369,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
   <div id="dCalls" class="calls"></div>
   <div id="dCw" class="cwline" hidden><span id="cwMeta" class="cwmeta"></span><span id="cwText" class="cwtext"></span><button id="btnCwClear" class="cwclear" title="Cancella il testo">✕</button></div>
   <div id="dInfo" class="info">&nbsp;</div>
+  <div id="clipWarn" class="row warnrow" hidden><span id="clipTxt"></span> <button id="btnClipFix">Trova il guadagno giusto</button></div>
   <div id="afcSug" class="row" hidden><span id="afcSugTxt" class="muted"></span> <button id="btnAfcApply">Applica</button></div>
   <div class="disp-btns">
     <button id="btnPause" disabled title="Pausa: resta sulla frequenza attuale (o ferma la scansione dov'è); Riprendi: continua da lì">⏸ Pausa</button>
@@ -11659,6 +11809,11 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
     <summary>Impostazioni principali</summary>
   <form id="setForm" class="form setform" novalidate>
     <label>Guadagno (dB o "auto")<input name="device.gain"></label>
+    <div class="wide gainfind">
+      <p class="hint">Un segnale molto forte vicino (per esempio un ripetitore a pochi metri) satura la chiavetta, che allora crea copie false su altre frequenze. <b>Trova il guadagno giusto</b> prova i guadagni dal più alto in giù, sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti, e propone il più alto senza saturazione. Dura uno o due minuti.</p>
+      <div class="row"><button type="button" id="btnGainFind">Trova il guadagno giusto</button><button type="button" id="btnGainStop">Annulla</button><span id="gainStatus" class="mono muted"></span></div>
+      <div id="gainResult"></div>
+    </div>
     <label>Correzione PPM<input name="device.ppm" type="number" step="1"></label>
     <label>Soglia SNR (dB, consigliata 10-12)<input name="scan.threshold_db" type="number" step="0.5"></label>
     <label>Squelch (dB)<input name="listen.squelch_db" type="number" step="0.5"></label>
@@ -12178,6 +12333,9 @@ button.mscan.off { color: #f08a8a; border-color: #7a3333; opacity: .85; }
 .cwtext { flex: 1; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
 .cwtext span { color: #ffd166; font-size: 18px; letter-spacing: .08em; white-space: pre; }
 .cwclear { padding: 2px 8px; font-size: 12px; }
+
+.warnrow { background: rgba(255, 170, 0, .12); border: 1px solid rgba(255, 170, 0, .45); border-radius: 8px; padding: 6px 10px; color: #ffcf66; align-items: center; }
+.gainfind { border-top: 1px solid var(--line, #2a2f36); padding-top: 8px; }
 __SPECTRA_FINE_FILE__
 
 cat > static/app.js <<'__SPECTRA_FINE_FILE__'
@@ -12285,6 +12443,7 @@ const HANDLERS = {
   acars: m => addAcars(m),
   calib: m => onCalib(m),
   dupcheck: m => onDupcheck(m),
+  gainfind: m => onGainFind(m),
   iq: m => onIq(m),
   dab_scan: m => onDabScan(m),
   dab_log: m => dabLog(m.line),
@@ -12348,6 +12507,10 @@ function onStatus(s) {
     $('#lSqV').textContent = s.sq_auto != null ? `auto ${s.sq_auto}` : 'auto';
     if (s.sq_auto != null) $('#lSq').value = s.sq_auto;
   }
+  if (s.clip_pct != null && s.clip_pct >= 0.1) {
+    $('#clipWarn').hidden = false;
+    $('#clipTxt').textContent = `⚠ Chiavetta saturata: ${String(s.clip_pct).replace('.', ',')}% dei campioni a fondo scala (guadagno ${s.gain}). Possibili copie false su altre frequenze: abbassa il guadagno.`;
+  } else $('#clipWarn').hidden = true;
   const d = s.decoder || {};
   const parts = [];
   if (s.eff_mode && s.mode === 'AUTO' && s.eff_mode !== 'AUTO') parts.push(`decoder ${MODE_LABEL[s.eff_mode] || s.eff_mode} (modo imparato)`);
@@ -13888,9 +14051,39 @@ $('#btnDup').onclick = async () => {
   if (!f1 || !f2) { toast('Scrivi le due frequenze'); return; }
   $('#dupResult').innerHTML = '';
   $('#dupStatus').textContent = 'Avvio…';
-  const r = await api('POST', '/api/dupcheck', { f1_mhz: f1, f2_mhz: f2, bw_khz: 12.5 });
-  if (r && r.error) $('#dupStatus').textContent = r.error;
+  try { await api('POST', '/api/dupcheck', { f1_mhz: f1, f2_mhz: f2, bw_khz: 12.5 }); } catch (e) { $('#dupStatus').textContent = e.message || ''; }
 };
+$('#btnGainFind').onclick = async () => {
+  $('#gainResult').innerHTML = ''; $('#gainStatus').textContent = 'Avvio…';
+  try { await api('POST', '/api/gainfind', {}); } catch (e) { $('#gainStatus').textContent = e.message || ''; }
+};
+$('#btnGainStop').onclick = () => api('POST', '/api/gainfind/cancel');
+$('#btnClipFix').onclick = () => {
+  $('#mainTabs [data-tab="tSet"]').click();
+  const d = $('#btnGainFind').closest('details'); if (d) d.open = true;
+  $('#btnGainFind').scrollIntoView({ block: 'center' });
+  $('#btnGainFind').click();
+};
+function onGainFind(m) {
+  if (m.phase === 'measure') {
+    $('#gainStatus').textContent = m.step === 'finestre'
+      ? `Cerco i segnali più forti: finestra ${m.n}/${m.need}`
+      : `Provo il guadagno ${m.gain} dB (${m.n}/${m.need})`;
+  } else if (m.phase === 'error') {
+    $('#gainStatus').textContent = m.msg;
+  } else if (m.phase === 'done') {
+    $('#gainStatus').textContent = `Provate le sintonie ${m.centers.map(c => String(c).replace('.', ',')).join(', ')} MHz`;
+    const rows = m.table.map(t => `<tr><td>${t.gain} dB</td><td>${t.clip_pct}%</td><td>${Math.round(t.peak * 100)}%</td></tr>`).join('');
+    $('#gainResult').innerHTML = `<p><b>${esc(m.msg)}</b> <button type="button" id="btnGainApply" class="primary">Applica ${m.best} dB</button></p>
+      <div class="tablewrap"><table class="grid"><thead><tr><th>Guadagno</th><th>Campioni a fondo scala</th><th>Picco del segnale</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    $('#btnGainApply').onclick = async () => {
+      try {
+        await api('PUT', '/api/config/device', { gain: m.best });
+        toast(`Guadagno impostato a ${m.best} dB`, true); const i = $('[name="device.gain"]'); if (i) i.value = m.best;
+      } catch (_) { }
+    };
+  }
+}
 $('#btnDupStop').onclick = () => api('POST', '/api/dupcheck/cancel');
 function onDupcheck(m) {
   if (m.phase === 'measure') {

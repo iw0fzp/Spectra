@@ -102,6 +102,7 @@ const HANDLERS = {
   acars: m => addAcars(m),
   calib: m => onCalib(m),
   dupcheck: m => onDupcheck(m),
+  gainfind: m => onGainFind(m),
   iq: m => onIq(m),
   dab_scan: m => onDabScan(m),
   dab_log: m => dabLog(m.line),
@@ -165,6 +166,10 @@ function onStatus(s) {
     $('#lSqV').textContent = s.sq_auto != null ? `auto ${s.sq_auto}` : 'auto';
     if (s.sq_auto != null) $('#lSq').value = s.sq_auto;
   }
+  if (s.clip_pct != null && s.clip_pct >= 0.1) {
+    $('#clipWarn').hidden = false;
+    $('#clipTxt').textContent = `⚠ Chiavetta saturata: ${String(s.clip_pct).replace('.', ',')}% dei campioni a fondo scala (guadagno ${s.gain}). Possibili copie false su altre frequenze: abbassa il guadagno.`;
+  } else $('#clipWarn').hidden = true;
   const d = s.decoder || {};
   const parts = [];
   if (s.eff_mode && s.mode === 'AUTO' && s.eff_mode !== 'AUTO') parts.push(`decoder ${MODE_LABEL[s.eff_mode] || s.eff_mode} (modo imparato)`);
@@ -1705,9 +1710,39 @@ $('#btnDup').onclick = async () => {
   if (!f1 || !f2) { toast('Scrivi le due frequenze'); return; }
   $('#dupResult').innerHTML = '';
   $('#dupStatus').textContent = 'Avvio…';
-  const r = await api('POST', '/api/dupcheck', { f1_mhz: f1, f2_mhz: f2, bw_khz: 12.5 });
-  if (r && r.error) $('#dupStatus').textContent = r.error;
+  try { await api('POST', '/api/dupcheck', { f1_mhz: f1, f2_mhz: f2, bw_khz: 12.5 }); } catch (e) { $('#dupStatus').textContent = e.message || ''; }
 };
+$('#btnGainFind').onclick = async () => {
+  $('#gainResult').innerHTML = ''; $('#gainStatus').textContent = 'Avvio…';
+  try { await api('POST', '/api/gainfind', {}); } catch (e) { $('#gainStatus').textContent = e.message || ''; }
+};
+$('#btnGainStop').onclick = () => api('POST', '/api/gainfind/cancel');
+$('#btnClipFix').onclick = () => {
+  $('#mainTabs [data-tab="tSet"]').click();
+  const d = $('#btnGainFind').closest('details'); if (d) d.open = true;
+  $('#btnGainFind').scrollIntoView({ block: 'center' });
+  $('#btnGainFind').click();
+};
+function onGainFind(m) {
+  if (m.phase === 'measure') {
+    $('#gainStatus').textContent = m.step === 'finestre'
+      ? `Cerco i segnali più forti: finestra ${m.n}/${m.need}`
+      : `Provo il guadagno ${m.gain} dB (${m.n}/${m.need})`;
+  } else if (m.phase === 'error') {
+    $('#gainStatus').textContent = m.msg;
+  } else if (m.phase === 'done') {
+    $('#gainStatus').textContent = `Provate le sintonie ${m.centers.map(c => String(c).replace('.', ',')).join(', ')} MHz`;
+    const rows = m.table.map(t => `<tr><td>${t.gain} dB</td><td>${t.clip_pct}%</td><td>${Math.round(t.peak * 100)}%</td></tr>`).join('');
+    $('#gainResult').innerHTML = `<p><b>${esc(m.msg)}</b> <button type="button" id="btnGainApply" class="primary">Applica ${m.best} dB</button></p>
+      <div class="tablewrap"><table class="grid"><thead><tr><th>Guadagno</th><th>Campioni a fondo scala</th><th>Picco del segnale</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    $('#btnGainApply').onclick = async () => {
+      try {
+        await api('PUT', '/api/config/device', { gain: m.best });
+        toast(`Guadagno impostato a ${m.best} dB`, true); const i = $('[name="device.gain"]'); if (i) i.value = m.best;
+      } catch (_) { }
+    };
+  }
+}
 $('#btnDupStop').onclick = () => api('POST', '/api/dupcheck/cancel');
 function onDupcheck(m) {
   if (m.phase === 'measure') {

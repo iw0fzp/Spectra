@@ -2,6 +2,14 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Saturazione della chiavetta (v7.22): un trasmettitore forte e vicino satura la chiavetta, che ha un convertitore a
+8 bit, e le fa creare copie false della trasmissione su altre frequenze (intermodulazione). Ora Spectra misura sempre la saturazione (in ascolto e per ogni finestra della scansione)
+e, sopra lo 0,1% di campioni a fondo scala, mostra sotto la frequenza l'avviso «⚠ Chiavetta saturata» con il
+pulsante per rimediare. Nuova funzione Impostazioni → Trova il guadagno giusto: prova i guadagni dal più alto in giù
+sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti e propone il più alto senza
+saturazione e con margine (picco sotto l'80% della scala); Applica lo imposta. Se nemmeno il più basso basta,
+consiglia un attenuatore.
+
 Verifica segnale doppio (v7.21): nuova prova in Ascolto per capire perché una trasmissione si sente su più
 frequenze. Misura il segnale grezzo della chiavetta a tre sintonie, nella configurazione dell'ascolto e, con il
 guadagno fisso, a due guadagni, e distingue: difetto della chiavetta legato alla sintonia, difetto della
