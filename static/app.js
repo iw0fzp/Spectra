@@ -159,6 +159,7 @@ function onStatus(s) {
   const snr = s.snr ?? null;
   drawSMeter(snr, s.dbm, s.s_unit, s.open);
   renderCalls(s.calls || []);
+  renderCw(s);
   if (CFG && CFG.listen && CFG.listen.auto_squelch) {
     $('#lSqV').textContent = s.sq_auto != null ? `auto ${s.sq_auto}` : 'auto';
     if (s.sq_auto != null) $('#lSq').value = s.sq_auto;
@@ -205,6 +206,23 @@ function callText(c) {
   else if (c.src) p.push(`ID ${c.src}`);
   return p.join('  ·  ');
 }
+let cwCut = 0;      // il testo prima di questo punto è stato cancellato con ✕
+function renderCw(s) {
+  const box = $('#dCw');
+  if (!s.cw || s.mode !== 'CW') { box.hidden = true; cwCut = 0; return; }
+  box.hidden = false;
+  const cw = s.cw;
+  if (cwCut > cw.total) cwCut = 0;
+  const meta = [cw.active ? `${cw.wpm} wpm` : 'in attesa di segnale'];
+  if (cw.tone_hz != null) meta.push(`${cw.tone_hz >= 0 ? '+' : ''}${cw.tone_hz} Hz`);
+  $('#cwMeta').textContent = 'CW · ' + meta.join(' · ');
+  $('#cwMeta').classList.toggle('on', !!cw.key);
+  const n = cw.total - cwCut;
+  const txt = n <= 0 ? '' : cw.text.slice(-Math.min(n, 120));
+  $('#cwText').innerHTML = `<span>${esc(txt || '…')}</span>`;
+  box.dataset.len = cw.total;
+}
+$('#btnCwClear').onclick = () => { cwCut = +($('#dCw').dataset.len || 0); $('#cwText').innerHTML = '<span>…</span>'; };
 let lastCallsKey = '';
 function renderCalls(calls) {
   const key = JSON.stringify(calls.map(c => [c.slot, c.tg, c.src, c.who, c.enc, c.ignore, Math.floor(c.dur)]));

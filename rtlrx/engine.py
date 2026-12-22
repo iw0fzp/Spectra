@@ -15,6 +15,7 @@ from . import dsp
 from .acars import AcarsRunner
 from .adsb import AdsbRunner
 from .dab import CHANNELS as DAB_CHANNELS, DabRunner
+from .cw import MorseDecoder, callsign as cw_callsign
 from .decoder import Decoder
 
 log = logging.getLogger("rtlrx.engine")
@@ -117,6 +118,7 @@ class ListenChain:
             bw = CW_BW
         self.freq, self.mode, self.bw, self.offset = freq, mode, bw, offset
         self.cw = dsp.CWDemod(CHAN_FS, 0.4 * bw) if mode == "CW" else None
+        self.morse = MorseDecoder(CHAN_FS // 3) if mode == "CW" else None     # testo del CW
         self.cw_open = 0.0          # CW: ultimo istante con la nota sopra lo squelch
         self.lvl = None             # livello del canale in dBFS (S-meter)
         self.tried_legacy = False   # AUTO: già fatta la seconda prova con -fa
@@ -973,8 +975,9 @@ class Engine(threading.Thread):
         row = {"session_id": sid, "freq": freq,
                "start_ts": call["start"], "end_ts": call["last"], "mode": mode,
                "slot": call.get("slot") if call.get("slot") in ("1", "2") else None,
-               "tg": call.get("tg"), "src": call.get("src"), "callsign": ident["callsign"],
-               "who": ident["who"], "tg_name": ident["tg_name"], "enc": int(bool(call.get("enc"))),
+               "tg": call.get("tg"), "src": call.get("src"),
+               "callsign": ident["callsign"] or (cw_callsign(call["cw_text"]) if call.get("cw_text") else None),
+               "who": call.get("cw_text") or ident["who"], "tg_name": ident["tg_name"], "enc": int(bool(call.get("enc"))),
                "audio": audio}
         row["id"] = self.store.add_call(row)
         row["duration"] = round(dur, 1)
@@ -1151,6 +1154,7 @@ class Engine(threading.Thread):
             gain = float(np.clip(11000.0 / c.am_rms, 18000.0, 72000.0))
         elif c.mode == "CW":
             audio = c.cw.process(y, tone)
+            c.morse.process(c.cw.z)
             gain = 14000.0
         else:
             audio = c.hp.process(c.aud.process(d))
@@ -1165,11 +1169,17 @@ class Engine(threading.Thread):
             if c.fm_call is None:
                 c.fm_call = {"uid": f"f{next(self._fm_uid)}", "slot": "0", "start": now, "last": now,
                              "mode": c.mode if c.mode in ("AM", "CW", "APRS") else "FM", "enc": False}
+                if c.morse is not None:
+                    c.fm_call["cw_mark"] = c.morse.total
                 if self.recorder is not None and self.recorder.enabled(fm=True):
                     self.recorder.start(c.fm_call["uid"], now)
             c.fm_call["last"] = now
             if self.recorder is not None:
                 self.recorder.write(c.fm_call["uid"], 16000, pcm)
+        if c.fm_call and c.morse is not None:
+            txt = c.morse.since(c.fm_call.get("cw_mark", 0))
+            if txt:
+                c.fm_call["cw_text"] = txt[-200:]
         if c.fm_call and (digital or now - c.fm_call["last"] > 1.5):
             self._finish_call(c.fm_call, c.freq, fm=True, discard=digital)
             c.fm_call = None
@@ -1707,6 +1717,9 @@ class Engine(threading.Thread):
             s["decoder"] = self.decoder.snapshot()
         if self.chain is not None:
             s["eff_mode"] = self.chain.eff_mode
+            if self.chain.morse is not None:
+                s["cw"] = dict(self.chain.morse.snapshot(),
+                               tone_hz=None if self.chain.cw.f is None else round(self.chain.cw.f))
             s["calls"] = self._active_calls(now)
         s["skipped"] = sorted(f for f, t in self.temp_skip.items() if t > now)
         if self.sim and self.sdr is not None:

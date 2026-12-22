@@ -128,7 +128,7 @@ chiavetta: mentre sono attivi, ascolto e scansione si fermano e ripartono quando
   |---|---|
   | FM | ponti e simplex analogici, PMR446, servizi |
   | AM | banda aeronautica civile (118-137 MHz, canali da 8,33 kHz) e militare (225-400 MHz) |
-  | CW | telegrafia, per esempio i beacon: trova la nota fino a 2,4 kHz dalla frequenza e la porta a 700 Hz |
+  | CW | telegrafia, per esempio i beacon: trova la nota fino a 2,4 kHz dalla frequenza, la porta a 700 Hz e decodifica il testo |
   | DMR | DMR via ripetitore (due slot) |
   | DMR diretto/DCDM | DMR simplex tra radio, anche con due slot attivi (D1 e D2) |
   | D-STAR, YSF, M17, NXDN48, NXDN96, dPMR | modi digitali decodificati da dsd-fme |
@@ -141,6 +141,12 @@ chiavetta: mentre sono attivi, ascolto e scansione si fermano e ripartono quando
   (FM larga).
 - **−25k −12,5k +12,5k +25k** spostano la frequenza di un canale.
 - **★ Memorizza** salva frequenza, modo, banda, squelch e slot in una memoria.
+
+**Testo del CW.** In modo CW, sotto la frequenza compare una riga con il testo decodificato, la velocità in
+parole al minuto e lo scostamento della nota; il pallino si accende a ogni segno. Funziona da 4 a 60 parole al
+minuto e impara da solo la velocità: le prime lettere di una stazione nuova possono uscire sbagliate. La portante
+fissa dei beacon viene ignorata. **✕** cancella la riga. Ogni trasmissione entra nel Registro con il suo testo
+e il nominativo riconosciuto (quello dopo DE).
 
 **Squelch.** Il valore in dB è quanto il segnale deve superare il rumore per aprire l'audio. Con
 **Automatico** Spectra misura il rumore del canale mentre è chiuso e adatta da solo la soglia: passa anche i

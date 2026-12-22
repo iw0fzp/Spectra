@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.18, creato da IW0FZP.
+tablet o telefono). Versione 7.19, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -649,7 +649,7 @@ chiavetta: mentre sono attivi, ascolto e scansione si fermano e ripartono quando
   |---|---|
   | FM | ponti e simplex analogici, PMR446, servizi |
   | AM | banda aeronautica civile (118-137 MHz, canali da 8,33 kHz) e militare (225-400 MHz) |
-  | CW | telegrafia, per esempio i beacon: trova la nota fino a 2,4 kHz dalla frequenza e la porta a 700 Hz |
+  | CW | telegrafia, per esempio i beacon: trova la nota fino a 2,4 kHz dalla frequenza, la porta a 700 Hz e decodifica il testo |
   | DMR | DMR via ripetitore (due slot) |
   | DMR diretto/DCDM | DMR simplex tra radio, anche con due slot attivi (D1 e D2) |
   | D-STAR, YSF, M17, NXDN48, NXDN96, dPMR | modi digitali decodificati da dsd-fme |
@@ -662,6 +662,12 @@ chiavetta: mentre sono attivi, ascolto e scansione si fermano e ripartono quando
   (FM larga).
 - **−25k −12,5k +12,5k +25k** spostano la frequenza di un canale.
 - **★ Memorizza** salva frequenza, modo, banda, squelch e slot in una memoria.
+
+**Testo del CW.** In modo CW, sotto la frequenza compare una riga con il testo decodificato, la velocità in
+parole al minuto e lo scostamento della nota; il pallino si accende a ogni segno. Funziona da 4 a 60 parole al
+minuto e impara da solo la velocità: le prime lettere di una stazione nuova possono uscire sbagliate. La portante
+fissa dei beacon viene ignorata. **✕** cancella la riga. Ogni trasmissione entra nel Registro con il suo testo
+e il nominativo riconosciuto (quello dopo DE).
 
 **Squelch.** Il valore in dB è quanto il segnale deve superare il rumore per aprire l'audio. Con
 **Automatico** Spectra misura il rumore del canale mentre è chiuso e adatta da solo la soglia: passa anche i
@@ -992,6 +998,12 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Testo del CW (v7.19): in modo CW, sotto la frequenza, una riga mostra il testo decodificato, la velocità (da 4 a 60
+parole al minuto, imparata da sola) e lo scostamento della nota; ✕ la cancella. Ogni trasmissione CW entra nel
+Registro con il testo e il nominativo riconosciuto (quello dopo DE). La portante fissa dei beacon viene ignorata.
+Il primo aggancio della nota ora vede anche un punto che cade sul bordo del blocco. Il beacon di prova del
+simulatore ha il locatore JN61GV (Roma).
 
 Modo CW (v7.18): telegrafia in Ascolto, nelle memorie e nei banchi, per esempio per i beacon. Spectra cerca la nota
 fino a 2,4 kHz sopra o sotto la frequenza impostata (l'errore della chiavetta non conta), la porta a 700 Hz e la
@@ -2240,7 +2252,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.18"
+__version__ = "7.19"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -2806,11 +2818,23 @@ class CWDemod:
         # a parità di forza vince la nota più vicina alla frequenza impostata (3 dB per kHz)
         return float(fr[np.argmax(X * 10.0 ** (-3.0 * np.abs(fr) / 1000.0 / 20.0))])
 
+    def _coarse(self, y, n=1024):
+        """Primo aggancio: spettri di pezzi da 21 ms, tenendo per ogni frequenza il più forte. Un punto
+        o una linea che cade sul bordo del blocco (dove la finestra lunga lo cancellerebbe) si vede lo stesso."""
+        k = len(y) // n
+        if k < 2:
+            return self._peak(y, 0.0, self.search)
+        w = np.hanning(n).astype(np.float32)
+        X = np.abs(np.fft.fft(y[:k * n].reshape(k, n) * w, axis=1)).max(axis=0)
+        fr = np.fft.fftfreq(n, 1.0 / self.fs)
+        X[np.abs(fr) > self.search] = 0.0
+        return float(fr[np.argmax(X * 10.0 ** (-3.0 * np.abs(fr) / 1000.0 / 20.0))])
+
     def process(self, y, tone):
         if tone:
             self.quiet = 0.0
             if self.f is None:
-                self.f = self._peak(y, 0.0, self.search)
+                self.f = self._coarse(y)
                 self.fine = False
             elif self._steady(y):
                 # misura buona solo a nota ferma per tutto il blocco: i fronti dei punti la sposterebbero
@@ -2823,6 +2847,7 @@ class CWDemod:
             if self.quiet > self.RELOCK_S:
                 self.f = self.level = None
         z = self.narrow.process(self.dec.process(self.mixer.process(y)))
+        self.z = z                  # portante a 0 Hz, filtro stretto: lo legge il decoder Morse
         if tone:
             # il volume segue la nota, non il rumore delle pause: sale subito, scende piano
             pk = float(np.percentile(np.abs(z), 90)) + 1e-9
@@ -2996,7 +3021,7 @@ CARRIERS = [
 def _cw_keying(text="VVV DE XX0XX/B XX0XX/B JN61GV", dot=0.1):
     """Manipolazione del beacon simulato, un valore ogni punto: messaggio, 5 s di portante, 10 s di pausa."""
     code = {"X": "-..-", "G": "--.", "1": ".----", "V": "...-", "D": "-..", "E": ".", "I": "..", "W": ".--", "0": "-----", "F": "..-.", "Z": "--..",
-            "P": ".--.", "/": "-..-.", "B": "-...", "J": ".---", "N": "-.", "6": "-....", "2": "..---", "K": "-.-"}
+            "P": ".--.", "/": "-..-.", "B": "-...", "J": ".---", "N": "-.", "6": "-....", "2": "..---", "K": "-.-", "1": ".----", "G": "--."}
     out = []
     for ch in text:
         if ch == " ":
@@ -5515,6 +5540,7 @@ from . import dsp
 from .acars import AcarsRunner
 from .adsb import AdsbRunner
 from .dab import CHANNELS as DAB_CHANNELS, DabRunner
+from .cw import MorseDecoder, callsign as cw_callsign
 from .decoder import Decoder
 
 log = logging.getLogger("rtlrx.engine")
@@ -5617,6 +5643,7 @@ class ListenChain:
             bw = CW_BW
         self.freq, self.mode, self.bw, self.offset = freq, mode, bw, offset
         self.cw = dsp.CWDemod(CHAN_FS, 0.4 * bw) if mode == "CW" else None
+        self.morse = MorseDecoder(CHAN_FS // 3) if mode == "CW" else None     # testo del CW
         self.cw_open = 0.0          # CW: ultimo istante con la nota sopra lo squelch
         self.lvl = None             # livello del canale in dBFS (S-meter)
         self.tried_legacy = False   # AUTO: già fatta la seconda prova con -fa
@@ -6473,8 +6500,9 @@ class Engine(threading.Thread):
         row = {"session_id": sid, "freq": freq,
                "start_ts": call["start"], "end_ts": call["last"], "mode": mode,
                "slot": call.get("slot") if call.get("slot") in ("1", "2") else None,
-               "tg": call.get("tg"), "src": call.get("src"), "callsign": ident["callsign"],
-               "who": ident["who"], "tg_name": ident["tg_name"], "enc": int(bool(call.get("enc"))),
+               "tg": call.get("tg"), "src": call.get("src"),
+               "callsign": ident["callsign"] or (cw_callsign(call["cw_text"]) if call.get("cw_text") else None),
+               "who": call.get("cw_text") or ident["who"], "tg_name": ident["tg_name"], "enc": int(bool(call.get("enc"))),
                "audio": audio}
         row["id"] = self.store.add_call(row)
         row["duration"] = round(dur, 1)
@@ -6651,6 +6679,7 @@ class Engine(threading.Thread):
             gain = float(np.clip(11000.0 / c.am_rms, 18000.0, 72000.0))
         elif c.mode == "CW":
             audio = c.cw.process(y, tone)
+            c.morse.process(c.cw.z)
             gain = 14000.0
         else:
             audio = c.hp.process(c.aud.process(d))
@@ -6665,11 +6694,17 @@ class Engine(threading.Thread):
             if c.fm_call is None:
                 c.fm_call = {"uid": f"f{next(self._fm_uid)}", "slot": "0", "start": now, "last": now,
                              "mode": c.mode if c.mode in ("AM", "CW", "APRS") else "FM", "enc": False}
+                if c.morse is not None:
+                    c.fm_call["cw_mark"] = c.morse.total
                 if self.recorder is not None and self.recorder.enabled(fm=True):
                     self.recorder.start(c.fm_call["uid"], now)
             c.fm_call["last"] = now
             if self.recorder is not None:
                 self.recorder.write(c.fm_call["uid"], 16000, pcm)
+        if c.fm_call and c.morse is not None:
+            txt = c.morse.since(c.fm_call.get("cw_mark", 0))
+            if txt:
+                c.fm_call["cw_text"] = txt[-200:]
         if c.fm_call and (digital or now - c.fm_call["last"] > 1.5):
             self._finish_call(c.fm_call, c.freq, fm=True, discard=digital)
             c.fm_call = None
@@ -7207,6 +7242,9 @@ class Engine(threading.Thread):
             s["decoder"] = self.decoder.snapshot()
         if self.chain is not None:
             s["eff_mode"] = self.chain.eff_mode
+            if self.chain.morse is not None:
+                s["cw"] = dict(self.chain.morse.snapshot(),
+                               tone_hz=None if self.chain.cw.f is None else round(self.chain.cw.f))
             s["calls"] = self._active_calls(now)
         s["skipped"] = sorted(f for f, t in self.temp_skip.items() if t > now)
         if self.sim and self.sdr is not None:
@@ -8994,6 +9032,174 @@ class AdsbRunner:
                     "with_pos": sum(1 for a in self.aircraft if "lat" in a)}
 __SPECTRA_FINE_FILE__
 
+cat > rtlrx/cw.py <<'__SPECTRA_FINE_FILE__'
+"""Decodifica del CW (Morse) per la riga sotto la frequenza.
+
+Riceve il segnale del demodulatore CW già portato a 0 Hz e filtrato stretto (dsp.CWDemod), ne ricava
+l'inviluppo a 200 campioni al secondo (5 ms) e misura le durate di punti, linee e pause, con una soglia
+e una velocità che si adattano da sole al segnale (da 4 a 60 parole al minuto).
+"""
+
+import re
+
+import numpy as np
+
+from . import dsp
+
+FS_E = 200              # inviluppo: un campione ogni 5 ms
+
+MORSE = {
+    ".-": "A", "-...": "B", "-.-.": "C", "-..": "D", ".": "E", "..-.": "F", "--.": "G", "....": "H",
+    "..": "I", ".---": "J", "-.-": "K", ".-..": "L", "--": "M", "-.": "N", "---": "O", ".--.": "P",
+    "--.-": "Q", ".-.": "R", "...": "S", "-": "T", "..-": "U", "...-": "V", ".--": "W", "-..-": "X",
+    "-.--": "Y", "--..": "Z",
+    "-----": "0", ".----": "1", "..---": "2", "...--": "3", "....-": "4", ".....": "5", "-....": "6",
+    "--...": "7", "---..": "8", "----.": "9",
+    ".-.-.-": ".", "--..--": ",", "..--..": "?", "-..-.": "/", "-...-": "=", ".-.-.": "+", "-....-": "-",
+    "---...": ":", ".----.": "'", "-.--.": "(", "-.--.-": ")", ".-..-.": '"', ".--.-.": "@",
+    "...-.-": "<SK>", "-.-.-": "<KA>", ".-...": "<AS>", "...---...": "<SOS>", "........": "<HH>",
+}
+
+
+
+class MorseDecoder:
+    def __init__(self, fs=16_000):
+        fs = int(fs)
+        d1 = fs // 1000
+        self.s1 = dsp.DecimatingFIR(dsp.lowpass(300, fs, 127), d1, np.complex64)          # -> 1 kS/s
+        self.s2 = dsp.DecimatingFIR(dsp.lowpass(90, 1000, 63), 1000 // FS_E, np.complex64)  # -> 200 S/s
+        self.sm = dsp.DecimatingFIR(dsp.lowpass(30, FS_E, 15), 1, np.float32)
+        self.hi = None
+        self.lo = None
+        self.key = False
+        self.run = 0                # campioni nello stato attuale
+        self.dit = 12.0             # durata del punto in campioni (60 ms = 20 parole al minuto)
+        self.split = 24.0           # confine tra punto e linea
+        self.marks = []             # durate degli ultimi segni, per imparare la velocità
+        self.sym = ""
+        self.text = ""
+        self.total = 0              # caratteri scritti dall'inizio (anche quelli già tolti da text)
+        self.word_done = True
+        self.active = False         # c'è un segnale CW riconoscibile
+
+    def _learn(self):
+        """Velocità dalle durate degli ultimi segni: si cerca il confine che separa meglio i due gruppi
+        (punti e linee, in scala logaritmica). Con segni tutti uguali resta la stima precedente."""
+        m = np.log(np.asarray(self.marks, dtype=np.float64))
+        if len(m) >= 4 and m.max() - m.min() > np.log(1.8):
+            v = np.sort(m)
+            best, cut = -1.0, None
+            for i in range(1, len(v)):
+                a, b = v[:i], v[i:]
+                score = len(a) * len(b) * (b.mean() - a.mean()) ** 2
+                if score > best:
+                    best, cut = score, (a, b)
+            a, b = cut
+            dot, dash = float(np.exp(a.mean())), float(np.exp(b.mean()))
+            if dash / dot > 1.8:
+                self.dit = float(np.clip(0.5 * (dot + dash / 3.0), 4.0, 60.0))
+                self.split = float(np.sqrt(dot * dash))
+                return
+        elif len(m) >= 4:
+            # tutti simili: o tutti punti o tutte linee; li confronta con la stima attuale
+            d = float(np.exp(m.mean()))
+            self.dit = float(np.clip(d if d < self.split else d / 3.0, 4.0, 60.0))
+        self.split = 2.0 * self.dit
+
+    def _emit_char(self):
+        if self.sym:
+            ch = MORSE.get(self.sym, "·")               # sequenza sconosciuta: un puntino
+            self.text += ch
+            self.total += len(ch)
+            self.sym = ""
+            self.word_done = False
+
+    def _keying(self, env):
+        for v in env:
+            v = float(v)
+            # livelli: il "pieno" sale subito e scende piano, il "vuoto" il contrario
+            if self.hi is None:
+                self.hi = self.lo = v
+            if v > self.hi:
+                self.hi = v
+            else:
+                self.hi = 0.998 * self.hi + 0.002 * v
+            if v < self.lo:
+                self.lo = 0.9 * self.lo + 0.1 * v
+            else:
+                self.lo = 0.999 * self.lo + 0.001 * v
+            self.active = self.hi > 3.0 * self.lo + 1e-9    # oltre ~10 dB tra tasto giù e tasto su
+            mid = self.lo + 0.5 * (self.hi - self.lo)
+            on = v > mid * (0.9 if self.key else 1.1)       # isteresi
+            if not self.active:
+                on = False
+            if on == self.key:
+                self.run += 1
+                if not self.key:
+                    if self.sym and self.run > 2.5 * self.dit:
+                        self._emit_char()
+                    if not self.word_done and self.run > 6.0 * self.dit:
+                        self.text += " "
+                        self.total += 1
+                        self.word_done = True
+                continue
+            # cambio di stato
+            dur = self.run
+            self.run = 1
+            if self.key:                                # fine di un segno
+                if dur < max(2, 0.3 * self.dit):
+                    self.key = on                       # disturbo: si ignora
+                    continue
+                if dur > max(7.0 * self.dit, 1.25 * FS_E):
+                    self._emit_char()           # portante lunga (es. il tono fisso dei beacon): non è Morse
+                    self.key = on
+                    continue
+                self.marks.append(dur)
+                if len(self.marks) > 40:
+                    del self.marks[0]
+                self._learn()
+                if dur < self.split:
+                    self.sym += "."
+                else:
+                    self.sym += "-"
+                if len(self.sym) > 9:
+                    self.sym = ""                       # troppo lungo: non è Morse
+            self.key = on
+        if len(self.text) > 400:
+            self.text = self.text[-300:]
+
+    def process(self, z):
+        """z: segnale complesso con la portante a 0 Hz (uscita stretta di dsp.CWDemod)."""
+        if z is None or len(z) == 0:
+            return
+        env = np.abs(self.s2.process(self.s1.process(z.astype(np.complex64)))).astype(np.float32)
+        self._keying(self.sm.process(env))
+
+    def since(self, mark):
+        """Testo scritto dopo il contatore mark (per il registro: il testo di una trasmissione)."""
+        n = self.total - mark
+        return self.text[-n:].strip() if n > 0 else ""
+
+    def clear(self):
+        self.text, self.sym, self.word_done = "", "", True
+
+    def snapshot(self):
+        return {"text": self.text[-160:], "total": self.total, "wpm": round(1200.0 / (self.dit * 1000.0 / FS_E)),
+                "active": bool(self.active), "key": bool(self.key)}
+
+
+_CALL = re.compile(r"\b(?:[A-Z0-9]{1,2}/)?[A-Z]{1,2}[0-9]{1,2}[A-Z]{1,4}(?:/[A-Z0-9]{1,3})?\b")
+
+
+def callsign(text):
+    """Nominativo nel testo: quello dopo DE, altrimenti il primo che compare (es. XX0XX/B)."""
+    m = re.search(r"\bDE\s+(" + _CALL.pattern[2:-2] + r")", text)
+    if m:
+        return m.group(1)
+    m = _CALL.search(text)
+    return m.group(0) if m else None
+__SPECTRA_FINE_FILE__
+
 cat > rtlrx/app.py <<'__SPECTRA_FINE_FILE__'
 """Server web (aiohttp): API REST, WebSocket per stato e audio, file statici."""
 import argparse
@@ -10737,7 +10943,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.18</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.19</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -10765,6 +10971,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
     </div>
   </div>
   <div id="dCalls" class="calls"></div>
+  <div id="dCw" class="cwline" hidden><span id="cwMeta" class="cwmeta"></span><span id="cwText" class="cwtext"></span><button id="btnCwClear" class="cwclear" title="Cancella il testo">✕</button></div>
   <div id="dInfo" class="info">&nbsp;</div>
   <div id="afcSug" class="row" hidden><span id="afcSugTxt" class="muted"></span> <button id="btnAfcApply">Applica</button></div>
   <div class="disp-btns">
@@ -10822,7 +11029,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
   </div>
   <p class="hint">DMR: traffico via ripetitore. DMR diretto/DCDM: simplex tra radio, anche con i due slot attivi (Dual Capacity Direct Mode), mostrati come D1 e D2.</p>
   <p class="hint">AM: banda aeronautica civile (118-137 MHz, canali da 8,33 kHz) e militare (225-400 MHz).</p>
-  <p class="hint">CW: telegrafia, per esempio i beacon. Spectra trova da sola la nota fino a 2,4 kHz sopra o sotto la frequenza impostata e la porta a 700 Hz; la Banda qui non conta.</p>
+  <p class="hint">CW: telegrafia, per esempio i beacon. Spectra trova da sola la nota fino a 2,4 kHz sopra o sotto la frequenza impostata e la porta a 700 Hz; la Banda qui non conta. Il testo decodificato compare nella riga sotto la frequenza (da 4 a 60 parole al minuto; le prime lettere servono a imparare la velocità) e finisce nel Registro.</p>
   <p class="hint">FM: audio analogico demodulato nel Raspberry. DMR, D-STAR, YSF, M17, NXDN, dPMR: audio decodificato da dsd-fme.
   AUTO: riconosce il modo ogni volta dal segnale: prova prima DMR, YSF e P25 (dsd-fme -ft), dopo 3 secondi D-STAR e NXDN (-fa); se non trova sincronismi digitali fa sentire l'FM e dopo circa 6 secondi segna la sessione come «FM o non riconosciuto».</p>
   <h3>Ultime chiamate</h3>
@@ -11702,6 +11909,15 @@ button.mscan.off { color: #f08a8a; border-color: #7a3333; opacity: .85; }
 .badge.adsb { background: #b7791f; color: #fff; }
 #ghStatus { white-space: pre-wrap; }
 #ghLog { margin: 4px 0 8px; padding-left: 18px; font-size: 13px; max-height: 180px; overflow-y: auto; }
+
+.cwline { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--line, #2a2f36);
+  border-radius: 8px; background: rgba(0,0,0,.25); font-family: ui-monospace, Menlo, Consolas, monospace; min-width: 0; }
+.cwmeta { color: #8a94a0; white-space: nowrap; font-size: 13px; padding-left: 14px; position: relative; }
+.cwmeta::before { content: ""; position: absolute; left: 0; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: #3a4048; }
+.cwmeta.on::before { background: #ffd166; box-shadow: 0 0 6px #ffd166; }
+.cwtext { flex: 1; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
+.cwtext span { color: #ffd166; font-size: 18px; letter-spacing: .08em; white-space: pre; }
+.cwclear { padding: 2px 8px; font-size: 12px; }
 __SPECTRA_FINE_FILE__
 
 cat > static/app.js <<'__SPECTRA_FINE_FILE__'
@@ -11866,6 +12082,7 @@ function onStatus(s) {
   const snr = s.snr ?? null;
   drawSMeter(snr, s.dbm, s.s_unit, s.open);
   renderCalls(s.calls || []);
+  renderCw(s);
   if (CFG && CFG.listen && CFG.listen.auto_squelch) {
     $('#lSqV').textContent = s.sq_auto != null ? `auto ${s.sq_auto}` : 'auto';
     if (s.sq_auto != null) $('#lSq').value = s.sq_auto;
@@ -11912,6 +12129,23 @@ function callText(c) {
   else if (c.src) p.push(`ID ${c.src}`);
   return p.join('  ·  ');
 }
+let cwCut = 0;      // il testo prima di questo punto è stato cancellato con ✕
+function renderCw(s) {
+  const box = $('#dCw');
+  if (!s.cw || s.mode !== 'CW') { box.hidden = true; cwCut = 0; return; }
+  box.hidden = false;
+  const cw = s.cw;
+  if (cwCut > cw.total) cwCut = 0;
+  const meta = [cw.active ? `${cw.wpm} wpm` : 'in attesa di segnale'];
+  if (cw.tone_hz != null) meta.push(`${cw.tone_hz >= 0 ? '+' : ''}${cw.tone_hz} Hz`);
+  $('#cwMeta').textContent = 'CW · ' + meta.join(' · ');
+  $('#cwMeta').classList.toggle('on', !!cw.key);
+  const n = cw.total - cwCut;
+  const txt = n <= 0 ? '' : cw.text.slice(-Math.min(n, 120));
+  $('#cwText').innerHTML = `<span>${esc(txt || '…')}</span>`;
+  box.dataset.len = cw.total;
+}
+$('#btnCwClear').onclick = () => { cwCut = +($('#dCw').dataset.len || 0); $('#cwText').innerHTML = '<span>…</span>'; };
 let lastCallsKey = '';
 function renderCalls(calls) {
   const key = JSON.stringify(calls.map(c => [c.slot, c.tg, c.src, c.who, c.enc, c.ignore, Math.floor(c.dur)]));

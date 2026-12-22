@@ -2,6 +2,12 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Testo del CW (v7.19): in modo CW, sotto la frequenza, una riga mostra il testo decodificato, la velocità (da 4 a 60
+parole al minuto, imparata da sola) e lo scostamento della nota; ✕ la cancella. Ogni trasmissione CW entra nel
+Registro con il testo e il nominativo riconosciuto (quello dopo DE). La portante fissa dei beacon viene ignorata.
+Il primo aggancio della nota ora vede anche un punto che cade sul bordo del blocco. Il beacon di prova del
+simulatore ha il locatore JN61GV (Roma).
+
 Modo CW (v7.18): telegrafia in Ascolto, nelle memorie e nei banchi, per esempio per i beacon. Spectra cerca la nota
 fino a 2,4 kHz sopra o sotto la frequenza impostata (l'errore della chiavetta non conta), la porta a 700 Hz e la
 ascolta con un filtro di 400 Hz; lo squelch resta aperto nelle pause tra le lettere e le parole. La Banda in CW è fissa.

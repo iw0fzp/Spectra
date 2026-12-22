@@ -133,11 +133,23 @@ class CWDemod:
         # a parità di forza vince la nota più vicina alla frequenza impostata (3 dB per kHz)
         return float(fr[np.argmax(X * 10.0 ** (-3.0 * np.abs(fr) / 1000.0 / 20.0))])
 
+    def _coarse(self, y, n=1024):
+        """Primo aggancio: spettri di pezzi da 21 ms, tenendo per ogni frequenza il più forte. Un punto
+        o una linea che cade sul bordo del blocco (dove la finestra lunga lo cancellerebbe) si vede lo stesso."""
+        k = len(y) // n
+        if k < 2:
+            return self._peak(y, 0.0, self.search)
+        w = np.hanning(n).astype(np.float32)
+        X = np.abs(np.fft.fft(y[:k * n].reshape(k, n) * w, axis=1)).max(axis=0)
+        fr = np.fft.fftfreq(n, 1.0 / self.fs)
+        X[np.abs(fr) > self.search] = 0.0
+        return float(fr[np.argmax(X * 10.0 ** (-3.0 * np.abs(fr) / 1000.0 / 20.0))])
+
     def process(self, y, tone):
         if tone:
             self.quiet = 0.0
             if self.f is None:
-                self.f = self._peak(y, 0.0, self.search)
+                self.f = self._coarse(y)
                 self.fine = False
             elif self._steady(y):
                 # misura buona solo a nota ferma per tutto il blocco: i fronti dei punti la sposterebbero
@@ -150,6 +162,7 @@ class CWDemod:
             if self.quiet > self.RELOCK_S:
                 self.f = self.level = None
         z = self.narrow.process(self.dec.process(self.mixer.process(y)))
+        self.z = z                  # portante a 0 Hz, filtro stretto: lo legge il decoder Morse
         if tone:
             # il volume segue la nota, non il rumore delle pause: sale subito, scende piano
             pk = float(np.percentile(np.abs(z), 90)) + 1e-9
