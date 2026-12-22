@@ -20,9 +20,14 @@ from .decoder import Decoder
 log = logging.getLogger("rtlrx.engine")
 
 LISTEN_FS = 240_000
+# La chiavetta in ascolto lavora a 960 kS/s e Spectra scende a 240 kS/s con un suo filtro. Sotto i 300 kS/s
+# il filtro interno dell'RTL2832 lascia passare segnali lontani, che ricompaiono "ripiegati" su altre
+# frequenze a passi di 240 kHz
+SDR_LISTEN_FS = 960_000
+LISTEN_PRE_D = SDR_LISTEN_FS // 240_000
 LISTEN_BLOCK = 30_720       # 128 ms
 CHAN_FS = LISTEN_FS // 5    # 48 kS/s dopo il filtro di canale
-ASYNC_BYTES = 16_384        # lettura continua in ascolto: 8192 campioni (34 ms) per blocco
+ASYNC_BYTES = 65_536        # lettura continua in ascolto: 32768 campioni (34 ms a 960 kS/s) per blocco
 LISTEN_NFFT = 1024
 SCAN_BLOCK = 196_608        # 96 ms a 2.048 MS/s: tre volte la pausa di 32,5 ms tra due burst DMR, e il doppio
 SCAN_SEGS = 12              # della media di prima (stima del livello più stabile); 12 pezzi da 8 ms
@@ -332,6 +337,18 @@ class Engine(threading.Thread):
         out, self._abuf = self._abuf[:n], self._abuf[n:]
         return out
 
+    def _new_pre(self):
+        return dsp.PolyDecimator(dsp.lowpass(100_000, SDR_LISTEN_FS, 127), LISTEN_PRE_D)
+
+    def _read_listen(self, n):
+        """n campioni a 240 kS/s, letti a 960 kS/s e filtrati da Spectra (niente segnali ripiegati)."""
+        x = self._read_cont(n * LISTEN_PRE_D)
+        if x is None:
+            return None
+        if getattr(self, "_pre", None) is None:
+            self._pre = self._new_pre()
+        return self._pre.process(x)
+
     def _read(self, n):
         self._async_stop()                          # lettura sincrona: scansione, calibrazione
         try:
@@ -628,9 +645,9 @@ class Engine(threading.Thread):
         f, bw = int(a["freq"]), float(a.get("bw", 12500))
         timeout = float(a.get("timeout", 60))
         off = 60000
-        self._set_fs(LISTEN_FS)
+        self._set_fs(SDR_LISTEN_FS)
         self.sdr.center_freq = f + off
-        self._read(16384)
+        self._read(16384 * LISTEN_PRE_D)
         self.state = "calib"
         self._emit_status(force=True)
         n = 61440                                   # 0,256 s, risoluzione 3,9 Hz
@@ -647,9 +664,10 @@ class Engine(threading.Thread):
                     break
             except queue.Empty:
                 pass
-            x = self._read(n)
+            x = self._read((n + 64) * LISTEN_PRE_D)
             if x is None:
                 break
+            x = self._new_pre().process(x)[64:]          # senza il transitorio iniziale del filtro
             pc = dsp.psd(x, 1024)
             snr = float(dsp.channels_snr(pc, LISTEN_FS, [-off], bw, dsp.noise_floor(pc))[0])
             if snr >= 12.0:
@@ -844,9 +862,10 @@ class Engine(threading.Thread):
     # --- ascolto ------------------------------------------------------------
     def _setup_listen(self, freq, mode, bw):
         off = int(self.cfg.section("device").get("offset_hz", 60000))
-        self._set_fs(LISTEN_FS)
+        self._set_fs(SDR_LISTEN_FS)
         self.sdr.center_freq = freq + off
         self._async_flush()
+        self._pre = self._new_pre()
         self.chain = ListenChain(freq, mode, bw, off)
         if self._afc_on(self.chain) and self.afc_ppm is not None:
             # parte già dall'errore stimato sulle frequenze precedenti: aggancio immediato
@@ -864,7 +883,7 @@ class Engine(threading.Thread):
                 self.aprs.start(freq)
             else:
                 self.aprs.stop()
-        self._read_cont(8192)                       # scarta l'assestamento del sintetizzatore
+        self._read_listen(8192)                     # scarta l'assestamento del sintetizzatore
 
     def _stop_listen(self, keep_decoder=False):
         self._async_stop()
@@ -1017,7 +1036,7 @@ class Engine(threading.Thread):
 
     def _listen_step(self):
         c = self.chain
-        x = self._read_cont(LISTEN_BLOCK)
+        x = self._read_listen(LISTEN_BLOCK)
         if x is None or c is None:
             return
         now = time.time()
@@ -1605,7 +1624,7 @@ class Engine(threading.Thread):
         c = self.chain
         if c is None or self.sdr is None:
             return
-        self._set_fs(LISTEN_FS)
+        self._set_fs(SDR_LISTEN_FS)
         self.sdr.center_freq = c.freq + c.offset
         self._async_flush()
 

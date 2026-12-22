@@ -46,6 +46,30 @@ class DecimatingFIR:
         return out
 
 
+class PolyDecimator:
+    """Filtro passa-basso e decimazione polifase con stato: costa come un FIR alla frequenza d'uscita.
+    I blocchi d'ingresso devono essere multipli del fattore di decimazione."""
+
+    def __init__(self, taps, decim):
+        D = int(decim)
+        L = -(-len(taps) // D) * D
+        h = np.zeros(L, np.float32)
+        h[:len(taps)] = taps
+        self.D, self.L = D, L
+        self.phases = [h[p::D].copy() for p in range(D)]
+        self.state = np.zeros(L - D, np.complex64)
+
+    def process(self, x):
+        D = self.D
+        buf = np.concatenate((self.state, x))
+        y = None
+        for p, hp in enumerate(self.phases):
+            z = np.convolve(buf[D - 1 - p::D], hp, mode="valid")
+            y = z if y is None else y + z
+        self.state = buf[len(buf) - (self.L - D):]
+        return y[: len(x) // D].astype(np.complex64)
+
+
 class Mixer:
     """Traslazione in frequenza con fase continua tra i blocchi."""
 

@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.16, creato da IW0FZP.
+tablet o telefono). Versione 7.17, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -991,6 +991,12 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Niente più segnali «ripiegati» in ascolto (v7.17): in ascolto la chiavetta lavorava a 240 kS/s, dove il filtro
+interno dell'RTL2832 lascia entrare segnali lontani fino a qualche MHz, che ricomparivano su altre frequenze a passi
+di 240 kHz (un segnale forte veniva sentito e decodificato anche su altri canali). Ora la chiavetta
+lavora a 960 kS/s e Spectra scende a 240 kS/s con un suo filtro (oltre 80 dB di attenuazione sulle frequenze che
+ricadrebbero nel canale). Vale per l'ascolto manuale, le soste dello scanner, le memorie e la calibrazione PPM.
 
 Manuale (v7.16): nuovo file MANUALE.md con la guida completa, scheda per scheda: installazione, primo avvio,
 Ascolto, Scanner, Registro, Memorie, le funzioni di Altro, Impostazioni, hotspot, chiavetta dati e backup,
@@ -2229,7 +2235,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.16"
+__version__ = "7.17"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -2706,6 +2712,30 @@ class DecimatingFIR:
         self.phase = (self.phase - len(y)) % self.D
         self.state = buf[-(len(self.taps) - 1):]
         return out
+
+
+class PolyDecimator:
+    """Filtro passa-basso e decimazione polifase con stato: costa come un FIR alla frequenza d'uscita.
+    I blocchi d'ingresso devono essere multipli del fattore di decimazione."""
+
+    def __init__(self, taps, decim):
+        D = int(decim)
+        L = -(-len(taps) // D) * D
+        h = np.zeros(L, np.float32)
+        h[:len(taps)] = taps
+        self.D, self.L = D, L
+        self.phases = [h[p::D].copy() for p in range(D)]
+        self.state = np.zeros(L - D, np.complex64)
+
+    def process(self, x):
+        D = self.D
+        buf = np.concatenate((self.state, x))
+        y = None
+        for p, hp in enumerate(self.phases):
+            z = np.convolve(buf[D - 1 - p::D], hp, mode="valid")
+            y = z if y is None else y + z
+        self.state = buf[len(buf) - (self.L - D):]
+        return y[: len(x) // D].astype(np.complex64)
 
 
 class Mixer:
@@ -5407,9 +5437,14 @@ from .decoder import Decoder
 log = logging.getLogger("rtlrx.engine")
 
 LISTEN_FS = 240_000
+# La chiavetta in ascolto lavora a 960 kS/s e Spectra scende a 240 kS/s con un suo filtro. Sotto i 300 kS/s
+# il filtro interno dell'RTL2832 lascia passare segnali lontani, che ricompaiono "ripiegati" su altre
+# frequenze a passi di 240 kHz
+SDR_LISTEN_FS = 960_000
+LISTEN_PRE_D = SDR_LISTEN_FS // 240_000
 LISTEN_BLOCK = 30_720       # 128 ms
 CHAN_FS = LISTEN_FS // 5    # 48 kS/s dopo il filtro di canale
-ASYNC_BYTES = 16_384        # lettura continua in ascolto: 8192 campioni (34 ms) per blocco
+ASYNC_BYTES = 65_536        # lettura continua in ascolto: 32768 campioni (34 ms a 960 kS/s) per blocco
 LISTEN_NFFT = 1024
 SCAN_BLOCK = 196_608        # 96 ms a 2.048 MS/s: tre volte la pausa di 32,5 ms tra due burst DMR, e il doppio
 SCAN_SEGS = 12              # della media di prima (stima del livello più stabile); 12 pezzi da 8 ms
@@ -5719,6 +5754,18 @@ class Engine(threading.Thread):
         out, self._abuf = self._abuf[:n], self._abuf[n:]
         return out
 
+    def _new_pre(self):
+        return dsp.PolyDecimator(dsp.lowpass(100_000, SDR_LISTEN_FS, 127), LISTEN_PRE_D)
+
+    def _read_listen(self, n):
+        """n campioni a 240 kS/s, letti a 960 kS/s e filtrati da Spectra (niente segnali ripiegati)."""
+        x = self._read_cont(n * LISTEN_PRE_D)
+        if x is None:
+            return None
+        if getattr(self, "_pre", None) is None:
+            self._pre = self._new_pre()
+        return self._pre.process(x)
+
     def _read(self, n):
         self._async_stop()                          # lettura sincrona: scansione, calibrazione
         try:
@@ -6015,9 +6062,9 @@ class Engine(threading.Thread):
         f, bw = int(a["freq"]), float(a.get("bw", 12500))
         timeout = float(a.get("timeout", 60))
         off = 60000
-        self._set_fs(LISTEN_FS)
+        self._set_fs(SDR_LISTEN_FS)
         self.sdr.center_freq = f + off
-        self._read(16384)
+        self._read(16384 * LISTEN_PRE_D)
         self.state = "calib"
         self._emit_status(force=True)
         n = 61440                                   # 0,256 s, risoluzione 3,9 Hz
@@ -6034,9 +6081,10 @@ class Engine(threading.Thread):
                     break
             except queue.Empty:
                 pass
-            x = self._read(n)
+            x = self._read((n + 64) * LISTEN_PRE_D)
             if x is None:
                 break
+            x = self._new_pre().process(x)[64:]          # senza il transitorio iniziale del filtro
             pc = dsp.psd(x, 1024)
             snr = float(dsp.channels_snr(pc, LISTEN_FS, [-off], bw, dsp.noise_floor(pc))[0])
             if snr >= 12.0:
@@ -6231,9 +6279,10 @@ class Engine(threading.Thread):
     # --- ascolto ------------------------------------------------------------
     def _setup_listen(self, freq, mode, bw):
         off = int(self.cfg.section("device").get("offset_hz", 60000))
-        self._set_fs(LISTEN_FS)
+        self._set_fs(SDR_LISTEN_FS)
         self.sdr.center_freq = freq + off
         self._async_flush()
+        self._pre = self._new_pre()
         self.chain = ListenChain(freq, mode, bw, off)
         if self._afc_on(self.chain) and self.afc_ppm is not None:
             # parte già dall'errore stimato sulle frequenze precedenti: aggancio immediato
@@ -6251,7 +6300,7 @@ class Engine(threading.Thread):
                 self.aprs.start(freq)
             else:
                 self.aprs.stop()
-        self._read_cont(8192)                       # scarta l'assestamento del sintetizzatore
+        self._read_listen(8192)                     # scarta l'assestamento del sintetizzatore
 
     def _stop_listen(self, keep_decoder=False):
         self._async_stop()
@@ -6404,7 +6453,7 @@ class Engine(threading.Thread):
 
     def _listen_step(self):
         c = self.chain
-        x = self._read_cont(LISTEN_BLOCK)
+        x = self._read_listen(LISTEN_BLOCK)
         if x is None or c is None:
             return
         now = time.time()
@@ -6992,7 +7041,7 @@ class Engine(threading.Thread):
         c = self.chain
         if c is None or self.sdr is None:
             return
-        self._set_fs(LISTEN_FS)
+        self._set_fs(SDR_LISTEN_FS)
         self.sdr.center_freq = c.freq + c.offset
         self._async_flush()
 
@@ -10583,7 +10632,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.16</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.17</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>

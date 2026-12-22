@@ -2,6 +2,12 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Niente più segnali «ripiegati» in ascolto (v7.17): in ascolto la chiavetta lavorava a 240 kS/s, dove il filtro
+interno dell'RTL2832 lascia entrare segnali lontani fino a qualche MHz, che ricomparivano su altre frequenze a passi
+di 240 kHz (un segnale forte veniva sentito e decodificato anche su altri canali). Ora la chiavetta
+lavora a 960 kS/s e Spectra scende a 240 kS/s con un suo filtro (oltre 80 dB di attenuazione sulle frequenze che
+ricadrebbero nel canale). Vale per l'ascolto manuale, le soste dello scanner, le memorie e la calibrazione PPM.
+
 Manuale (v7.16): nuovo file MANUALE.md con la guida completa, scheda per scheda: installazione, primo avvio,
 Ascolto, Scanner, Registro, Memorie, le funzioni di Altro, Impostazioni, hotspot, chiavetta dati e backup,
 aggiornamenti, messa a punto, problemi frequenti e comandi da SSH.
