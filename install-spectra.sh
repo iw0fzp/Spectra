@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.20, creato da IW0FZP.
+tablet o telefono). Versione 7.21, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -684,6 +684,18 @@ app radio del telefono o in un lettore di rete. **Copia indirizzo** o **Scarica 
 qualità. Quando lo squelch è chiuso trasmette silenzio, così la connessione non cade. Con la password attiva
 l'indirizzo contiene una chiave che cambia quando cambi la password.
 
+**Verifica segnale doppio.** Se una trasmissione si sente anche su un'altra frequenza, scrivi la frequenza
+principale e quella della copia e premi **Verifica** mentre la principale trasmette. Spectra misura il segnale grezzo
+della chiavetta a tre sintonie diverse, nella configurazione dell'ascolto e, con il guadagno fisso, a due guadagni,
+e dice quale delle cause è:
+- **difetto della chiavetta legato alla sintonia** (immagine o ripiegamento): la copia cambia o sparisce spostando
+  la sintonia;
+- **difetto della configurazione d'ascolto**: la copia c'è solo come in ascolto (va segnalato);
+- **intermodulazione**: la chiavetta è sovraccaricata, la copia cala molto più del segnale vero abbassando il
+  guadagno; il rimedio è un guadagno più basso;
+- **segnale vero in aria**: la copia è stabile a ogni sintonia e cala come il segnale principale; di solito è un
+  altro ripetitore della stessa rete che porta lo stesso traffico.
+
 **Registrazione IQ (segnale grezzo).** Salva il segnale com'è arrivato dalla chiavetta (formato SigMF, leggibile
 da inspectrum, GNU Radio, SDR++) per analizzarlo dopo. Scegli frequenza centrale, larghezza, durata ed
 eventualmente una nota, poi **● Registra**. Durante la registrazione ascolto e scansione si fermano. I file
@@ -998,6 +1010,13 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Verifica segnale doppio (v7.21): nuova prova in Ascolto per capire perché una trasmissione si sente su più
+frequenze. Misura il segnale grezzo della chiavetta a tre sintonie, nella configurazione dell'ascolto e, con il
+guadagno fisso, a due guadagni, e distingue: difetto della chiavetta legato alla sintonia, difetto della
+configurazione d'ascolto, intermodulazione per sovraccarico, segnale vero in aria (es. un altro ripetitore con lo
+stesso traffico). Indica anche la percentuale di campioni a fondo scala (saturazione). Provata nel simulatore sui
+cinque casi: ogni volta il verdetto giusto.
 
 Decodifica CW rifatta (v7.20): la 7.19 scriveva E e T a caso nelle pause (decodificava anche il solo rumore) e
 spezzava la portante dei beacon in file di T quando il segnale variava. Ora: si decodifica solo a squelch aperto;
@@ -2260,7 +2279,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.20"
+__version__ = "7.21"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -5986,15 +6005,17 @@ class Engine(threading.Thread):
             if name in ("listen", "scan") and self.state == "acars":
                 self._stop_acars()
             if name in ("listen", "scan", "acars_start", "dab_start", "dab_scan", "sonde_start", "calibrate",
-                        "iq_record", "memscan") and self.state == "adsb":
+                        "iq_record", "memscan", "dupcheck") and self.state == "adsb":
                 self._stop_adsb()
-            if name in ("listen", "scan", "acars_start", "dab_start", "dab_scan", "calibrate", "iq_record") \
-                    and self.state == "sonde":
+            if name in ("listen", "scan", "acars_start", "dab_start", "dab_scan", "calibrate", "iq_record",
+                        "dupcheck") and self.state == "sonde":
                 self._stop_sonde()
             if name in ("listen", "scan", "acars_start") and self.state == "dab":
                 self._stop_dab()
             if name == "calibrate":
                 self._calibrate(arg)
+            elif name == "dupcheck":
+                self._dupcheck(arg)
             elif name == "iq_record":
                 self._iq_record(arg)
             elif name == "dab_start":
@@ -6240,6 +6261,175 @@ class Engine(threading.Thread):
                           "msg": f"Portante non abbastanza forte o stabile ({len(vals)} misure valide su 6 "
                                  "necessarie). Scegli un segnale più forte o allunga la durata."})
         finish()
+
+    # --- verifica di un segnale doppio --------------------------------------------
+    # Una trasmissione sentita su due frequenze può essere: (a) un difetto della chiavetta che dipende
+    # da dove è sintonizzata (immagine, ripiegamento): cambiando la sintonia la copia cambia livello o
+    # sparisce; (b) intermodulazione per sovraccarico: la copia resta alla stessa frequenza ma cala molto
+    # più del segnale vero quando si abbassa il guadagno (di circa 3 dB per ogni dB); (c) un segnale vero in
+    # aria, per esempio un altro ripetitore della stessa rete con lo stesso traffico: livello stabile a ogni
+    # sintonia e stesso calo del segnale principale col guadagno. La misura usa il segnale grezzo della
+    # chiavetta (2 MS/s, come la scansione), senza nessuna elaborazione di Spectra.
+    def _dup_level(self, f, delta, bw):
+        """Livello (dBFS) e SNR del canale f con la chiavetta sintonizzata a f + delta; saturazione."""
+        fs = 2_048_000
+        self._set_fs(fs)
+        self.sdr.center_freq = int(f + delta)
+        if self._read(SCAN_SETTLE) is None:
+            return None
+        x = self._read(SCAN_BLOCK)
+        if x is None:
+            return None
+        clip = float(np.mean((np.abs(x.real) > 0.98) | (np.abs(x.imag) > 0.98)))
+        p = dsp.patch_dc(dsp.psd_segments(x, SCAN_NFFT, SCAN_SEGS).mean(axis=0))
+        floor = dsp.noise_floor(p)
+        snr = float(dsp.channels_snr(p, fs, [-delta], bw, floor)[0])
+        lvl = float(dsp.channel_dbfs(p, fs, -delta, bw))
+        return lvl, snr, clip
+
+    def _dup_listen_level(self, f, bw):
+        """Livello e SNR del canale f esattamente come in ascolto: 960 kS/s, sintonia a f + 60 kHz,
+        filtro e decimazione di Spectra a 240 kS/s."""
+        off = int(self.cfg.section("device").get("offset_hz", 60000))
+        self._set_fs(SDR_LISTEN_FS)
+        self.sdr.center_freq = int(f + off)
+        if self._read(16384) is None:
+            return None
+        x = self._read((LISTEN_BLOCK + 64) * LISTEN_PRE_D)
+        if x is None:
+            return None
+        y = self._new_pre().process(x)[64:]
+        p = dsp.psd(y, LISTEN_NFFT)
+        floor = dsp.noise_floor(p)
+        snr = float(dsp.channels_snr(p, LISTEN_FS, [-off], bw, floor)[0])
+        lvl = float(dsp.channel_dbfs(p, LISTEN_FS, -off, bw))
+        return lvl, snr, 0.0
+
+    def _dupcheck(self, a):
+        finish = self._suspend()
+        ev = lambda **k: self.ev.emit(dict(k, t="dupcheck"))     # noqa: E731
+        if not self._open():
+            ev(phase="error", msg="Chiavetta non disponibile.")
+            finish()
+            return
+        f1, f2, bw = int(a["f1"]), int(a["f2"]), float(a.get("bw", 12500))
+        timeout = float(a.get("timeout", 120))
+        self.state = "calib"
+        self._emit_status(force=True)
+        deltas = (300_000, -420_000, 610_000)
+        dev = self.cfg.section("device")
+        g = dev.get("gain", "auto")
+        manual = str(g).lower() != "auto"
+        rel = {d: [] for d in deltas + ("L",)}  # livello copia - livello principale, per sintonia
+        s2v = {d: [] for d in deltas + ("L",)}
+        clips, t0, cycles = [], time.time(), 0
+        cancel = ("dupcheck_cancel", "stop", "scan", "listen", "acars_start")
+        try:
+            while time.time() - t0 < timeout and cycles < 6:
+                if self._cancel_requested(cancel):
+                    ev(phase="error", msg="Verifica annullata.")
+                    return
+                row = []
+                for d in deltas + ("L",):
+                    if d == "L":
+                        m1, m2 = self._dup_listen_level(f1, bw), self._dup_listen_level(f2, bw)
+                    else:
+                        m1, m2 = self._dup_level(f1, d, bw), self._dup_level(f2, d, bw)
+                    if m1 is None or m2 is None:
+                        ev(phase="error", msg="Errore di lettura dalla chiavetta.")
+                        return
+                    row.append((d, m1, m2))
+                # conta solo un giro con il segnale principale presente a ogni sintonia (trasmissione in corso)
+                if all(m1[1] >= 10.0 for _d, m1, _m2 in row):
+                    cycles += 1
+                    for d, m1, m2 in row:
+                        rel[d].append(m2[0] - m1[0])
+                        s2v[d].append(m2[1])
+                        clips += [m1[2], m2[2]]
+                ev(phase="measure", step="sintonia", n=cycles, need=6, elapsed=round(time.time() - t0, 1),
+                   snr1=round(max(m1[1] for _d, m1, _m2 in row), 1))
+            if cycles < 3:
+                ev(phase="error", msg=f"Il segnale principale non c'era abbastanza a lungo ({cycles} misure "
+                                      "valide su 3). Avvia la verifica mentre la frequenza principale trasmette.")
+                return
+            res = {"f1": f1, "f2": f2, "cycles": cycles, "clip_pct": round(100 * float(np.mean(clips)), 2),
+                   "per_tuning": [{"delta_khz": d // 1000, "rel_db": round(float(np.median(rel[d])), 1),
+                                   "snr2": round(float(np.median(s2v[d])), 1)} for d in deltas],
+                   "listen": {"rel_db": round(float(np.median(rel["L"])), 1),
+                              "snr2": round(float(np.median(s2v["L"])), 1)}}
+            snr2 = [x["snr2"] for x in res["per_tuning"]]
+            rels = [x["rel_db"] for x in res["per_tuning"]]
+            snr_l = res["listen"]["snr2"]
+            # prova del guadagno: solo con guadagno fisso (con l'automatico il livello non è confrontabile)
+            gain_test = None
+            if manual and max(snr2) >= 6.0:
+                g0 = float(g)
+                g1 = max(0.0, g0 - 10.0)
+                d = deltas[0]
+                drops = {g0: [], g1: []}
+                n_ok = 0
+                while time.time() - t0 < timeout + 60 and n_ok < 4:
+                    if self._cancel_requested(cancel):
+                        ev(phase="error", msg="Verifica annullata.")
+                        return
+                    vals = {}
+                    for gg in (g0, g1):
+                        self.sdr.gain = gg
+                        m1, m2 = self._dup_level(f1, d, bw), self._dup_level(f2, d, bw)
+                        if m1 is None or m2 is None:
+                            break
+                        vals[gg] = (m1, m2)
+                    self.sdr.gain = g0
+                    if len(vals) == 2 and vals[g0][0][1] >= 10.0 and vals[g1][0][1] >= 6.0:
+                        n_ok += 1
+                        for gg in (g0, g1):
+                            drops[gg].append((vals[gg][0][0], vals[gg][1][0], vals[gg][0][1], vals[gg][1][1]))
+                    ev(phase="measure", step="guadagno", n=n_ok, need=4, elapsed=round(time.time() - t0, 1))
+                if n_ok >= 2:
+                    a0 = np.median(np.array(drops[g0]), axis=0)
+                    a1 = np.median(np.array(drops[g1]), axis=0)
+                    gain_test = {"g_hi": g0, "g_lo": g1, "drop_main": round(float(a0[0] - a1[0]), 1),
+                                 "drop_copy": round(float(a0[1] - a1[1]), 1),
+                                 "snr_main_lo": round(float(a1[2]), 1), "snr_copy_lo": round(float(a1[3]), 1)}
+            res["gain_test"] = gain_test
+            # verdetto
+            if max(snr2) < 6.0 and snr_l >= 6.0:
+                v = ("ascolto", "La copia c'è solo con la chiavetta impostata come in ascolto (960 kS/s, sintonia 60 kHz "
+                     "sopra la frequenza), non alle altre sintonie: è un difetto legato a quella sintonia. "
+                     "Segnalamelo con questo risultato: si corregge cambiando sintonia o filtro in ascolto.")
+            elif max(snr2) < 6.0:
+                v = ("nessuna_copia", "La copia non c'è (meno di 6 dB sul rumore a ogni sintonia, anche con la "
+                     "chiavetta impostata come in ascolto): in questo momento la frequenza non riceve la trasmissione "
+                     "principale. Se la senti lo stesso in ascolto, ripeti la prova mentre la senti.")
+            elif max(snr2) - min(snr2) >= 8.0 or max(rels) - min(rels) >= 8.0:
+                v = ("chiavetta_sintonia", "La copia cambia molto (o sparisce) spostando la sintonia della "
+                     "chiavetta: è un difetto della RTL-SDR (immagine o ripiegamento), non un segnale vero. "
+                     "Spectra lo può evitare scegliendo una sintonia in cui la copia non c'è.")
+            elif gain_test and (gain_test["drop_copy"] - gain_test["drop_main"] >= 4.0
+                                or (gain_test["snr_copy_lo"] < 4.0 and gain_test["snr_main_lo"] >= 10.0)):
+                v = ("intermodulazione", f"Con 10 dB di guadagno in meno il segnale vero cala di "
+                     f"{gain_test['drop_main']} dB, la copia di {gain_test['drop_copy']} dB: è "
+                     "intermodulazione, la chiavetta è sovraccaricata da segnali forti. Rimedio: abbassare il "
+                     "guadagno (e, se serve, un filtro o un'antenna meno esposta).")
+            elif gain_test:
+                v = ("segnale_vero", "La copia ha lo stesso livello a ogni sintonia e cala come il segnale "
+                     "principale quando si abbassa il guadagno: è un segnale vero in aria su quella frequenza, "
+                     "per esempio un altro ripetitore della stessa rete che porta lo stesso traffico.")
+            else:
+                v = ("probabile_vero", "La copia ha lo stesso livello a ogni sintonia, quindi non è un difetto "
+                     "della sintonia della chiavetta. Per distinguere un segnale vero dall'intermodulazione serve "
+                     "il guadagno fisso (Impostazioni): con il guadagno automatico la prova non si può fare.")
+            res["verdict"], res["msg"] = v
+            if res["clip_pct"] >= 0.5:
+                res["msg"] += f" Attenzione: il {res['clip_pct']}% dei campioni è a fondo scala (chiavetta saturata)."
+            ev(phase="done", **res)
+        finally:
+            try:
+                if manual:
+                    self.sdr.gain = float(g)
+            except Exception:  # noqa: BLE001
+                pass
+            finish()
 
     # --- DAB/DAB+ -----------------------------------------------------------------
     def _start_dab(self, channel):
@@ -10372,6 +10562,25 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
         engine.command("calibrate", {"freq": freq, "bw": bw, "timeout": timeout})
         return web.json_response({"ok": True})
 
+    @routes.post("/api/dupcheck")
+    async def dupcheck(request):
+        body = await request.json()
+        try:
+            f1 = int(round(float(str(body["f1_mhz"]).replace(",", ".")) * 1e6))
+            f2 = int(round(float(str(body["f2_mhz"]).replace(",", ".")) * 1e6))
+            bw = float(body.get("bw_khz", 12.5)) * 1000
+        except (KeyError, TypeError, ValueError):
+            return bad("frequenze non valide")
+        if not (24e6 <= f1 <= 1766e6 and 24e6 <= f2 <= 1766e6) or abs(f1 - f2) < 25_000:
+            return bad("frequenze fuori copertura o troppo vicine (servono almeno 25 kHz)")
+        engine.command("dupcheck", {"f1": f1, "f2": f2, "bw": bw})
+        return web.json_response({"ok": True})
+
+    @routes.post("/api/dupcheck/cancel")
+    async def dupcheck_cancel(request):
+        engine.command("dupcheck_cancel")
+        return web.json_response({"ok": True})
+
     @routes.post("/api/calibrate/cancel")
     async def calibrate_cancel(request):
         engine.command("calib_cancel")
@@ -10981,7 +11190,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.20</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.21</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -11086,6 +11295,19 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
       <label>Qualità<select id="stBr"><option value="16">16 kbit/s</option><option value="24">24 kbit/s</option><option value="32">32 kbit/s (consigliata)</option><option value="48">48 kbit/s</option><option value="64">64 kbit/s</option></select></label>
       <span id="stStatus" class="muted"></span>
     </div>
+  </div>
+
+  <div class="box">
+    <h3>Verifica segnale doppio</h3>
+    <p class="hint">Se una trasmissione si sente anche su un'altra frequenza, questa prova dice perché: difetto della chiavetta legato alla sintonia, intermodulazione per sovraccarico, oppure un segnale vero in aria (per esempio un altro ripetitore con lo stesso traffico). Misura il segnale grezzo a tre sintonie diverse e, con il guadagno fisso, a due guadagni. Avviala mentre la frequenza principale trasmette; dura da 20 secondi a un paio di minuti.</p>
+    <div class="row">
+      <label>Frequenza principale (MHz)<input id="dupF1" class="fqin" type="text" inputmode="decimal" autocomplete="off" style="width:140px"></label>
+      <label>Dove si sente la copia (MHz)<input id="dupF2" class="fqin" type="text" inputmode="decimal" autocomplete="off" style="width:140px"></label>
+      <button id="btnDup" class="primary">Verifica</button>
+      <button id="btnDupStop">Annulla</button>
+    </div>
+    <p id="dupStatus" class="mono">&nbsp;</p>
+    <div id="dupResult"></div>
   </div>
 
   <div class="box">
@@ -12062,6 +12284,7 @@ const HANDLERS = {
   call: m => addLiveCall(m),
   acars: m => addAcars(m),
   calib: m => onCalib(m),
+  dupcheck: m => onDupcheck(m),
   iq: m => onIq(m),
   dab_scan: m => onDabScan(m),
   dab_log: m => dabLog(m.line),
@@ -13659,6 +13882,33 @@ $('#btnIq').onclick = async () => {
   $('#iqFreq').value = f;
   await api('POST', '/api/iq/record', { freq_mhz: f, rate: +$('#iqRate').value, seconds: +$('#iqSec').value, label: $('#iqLabel').value });
 };
+$('#btnDup').onclick = async () => {
+  const f1 = $('#dupF1').value || (STATUS.freq ? (STATUS.freq / 1e6).toFixed(5) : '');
+  const f2 = $('#dupF2').value;
+  if (!f1 || !f2) { toast('Scrivi le due frequenze'); return; }
+  $('#dupResult').innerHTML = '';
+  $('#dupStatus').textContent = 'Avvio…';
+  const r = await api('POST', '/api/dupcheck', { f1_mhz: f1, f2_mhz: f2, bw_khz: 12.5 });
+  if (r && r.error) $('#dupStatus').textContent = r.error;
+};
+$('#btnDupStop').onclick = () => api('POST', '/api/dupcheck/cancel');
+function onDupcheck(m) {
+  if (m.phase === 'measure') {
+    $('#dupStatus').textContent = m.step === 'guadagno'
+      ? `Prova del guadagno: ${m.n}/${m.need} misure · ${m.elapsed} s`
+      : `Prova delle sintonie: ${m.n}/${m.need} misure valide · segnale principale ${m.snr1} dB · ${m.elapsed} s` + (m.n === 0 ? ' (aspetto che trasmetta)' : '');
+  } else if (m.phase === 'error') {
+    $('#dupStatus').textContent = m.msg;
+  } else if (m.phase === 'done') {
+    $('#dupStatus').textContent = `Fatto: ${fmtF(m.f1)} e ${fmtF(m.f2)}`;
+    const rows = m.per_tuning.map(t => `<tr><td>${t.delta_khz > 0 ? '+' : ''}${t.delta_khz} kHz (2 MS/s)</td><td>${t.snr2} dB</td><td>${t.rel_db} dB</td></tr>`).join('')
+      + `<tr><td>come in ascolto</td><td>${m.listen.snr2} dB</td><td>${m.listen.rel_db} dB</td></tr>`;
+    const gt = m.gain_test ? `<p class="muted">Guadagno ${m.gain_test.g_hi} → ${m.gain_test.g_lo} dB: il segnale principale cala di ${m.gain_test.drop_main} dB, la copia di ${m.gain_test.drop_copy} dB.</p>` : '';
+    $('#dupResult').innerHTML = `<p><b>${esc(m.msg)}</b></p>
+      <div class="tablewrap"><table class="grid"><thead><tr><th>Sintonia della chiavetta</th><th>Copia sul rumore</th><th>Copia rispetto al principale</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${gt}<p class="muted">Campioni a fondo scala: ${m.clip_pct}% · misure: ${m.cycles}</p>`;
+  }
+}
 $('#btnIqStop').onclick = () => api('POST', '/api/iq/cancel');
 function onIq(m) {
   const st = $('#iqStatus');

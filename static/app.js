@@ -101,6 +101,7 @@ const HANDLERS = {
   call: m => addLiveCall(m),
   acars: m => addAcars(m),
   calib: m => onCalib(m),
+  dupcheck: m => onDupcheck(m),
   iq: m => onIq(m),
   dab_scan: m => onDabScan(m),
   dab_log: m => dabLog(m.line),
@@ -1698,6 +1699,33 @@ $('#btnIq').onclick = async () => {
   $('#iqFreq').value = f;
   await api('POST', '/api/iq/record', { freq_mhz: f, rate: +$('#iqRate').value, seconds: +$('#iqSec').value, label: $('#iqLabel').value });
 };
+$('#btnDup').onclick = async () => {
+  const f1 = $('#dupF1').value || (STATUS.freq ? (STATUS.freq / 1e6).toFixed(5) : '');
+  const f2 = $('#dupF2').value;
+  if (!f1 || !f2) { toast('Scrivi le due frequenze'); return; }
+  $('#dupResult').innerHTML = '';
+  $('#dupStatus').textContent = 'Avvio…';
+  const r = await api('POST', '/api/dupcheck', { f1_mhz: f1, f2_mhz: f2, bw_khz: 12.5 });
+  if (r && r.error) $('#dupStatus').textContent = r.error;
+};
+$('#btnDupStop').onclick = () => api('POST', '/api/dupcheck/cancel');
+function onDupcheck(m) {
+  if (m.phase === 'measure') {
+    $('#dupStatus').textContent = m.step === 'guadagno'
+      ? `Prova del guadagno: ${m.n}/${m.need} misure · ${m.elapsed} s`
+      : `Prova delle sintonie: ${m.n}/${m.need} misure valide · segnale principale ${m.snr1} dB · ${m.elapsed} s` + (m.n === 0 ? ' (aspetto che trasmetta)' : '');
+  } else if (m.phase === 'error') {
+    $('#dupStatus').textContent = m.msg;
+  } else if (m.phase === 'done') {
+    $('#dupStatus').textContent = `Fatto: ${fmtF(m.f1)} e ${fmtF(m.f2)}`;
+    const rows = m.per_tuning.map(t => `<tr><td>${t.delta_khz > 0 ? '+' : ''}${t.delta_khz} kHz (2 MS/s)</td><td>${t.snr2} dB</td><td>${t.rel_db} dB</td></tr>`).join('')
+      + `<tr><td>come in ascolto</td><td>${m.listen.snr2} dB</td><td>${m.listen.rel_db} dB</td></tr>`;
+    const gt = m.gain_test ? `<p class="muted">Guadagno ${m.gain_test.g_hi} → ${m.gain_test.g_lo} dB: il segnale principale cala di ${m.gain_test.drop_main} dB, la copia di ${m.gain_test.drop_copy} dB.</p>` : '';
+    $('#dupResult').innerHTML = `<p><b>${esc(m.msg)}</b></p>
+      <div class="tablewrap"><table class="grid"><thead><tr><th>Sintonia della chiavetta</th><th>Copia sul rumore</th><th>Copia rispetto al principale</th></tr></thead><tbody>${rows}</tbody></table></div>
+      ${gt}<p class="muted">Campioni a fondo scala: ${m.clip_pct}% · misure: ${m.cycles}</p>`;
+  }
+}
 $('#btnIqStop').onclick = () => api('POST', '/api/iq/cancel');
 function onIq(m) {
   const st = $('#iqStatus');

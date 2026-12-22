@@ -1131,6 +1131,25 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
         engine.command("calibrate", {"freq": freq, "bw": bw, "timeout": timeout})
         return web.json_response({"ok": True})
 
+    @routes.post("/api/dupcheck")
+    async def dupcheck(request):
+        body = await request.json()
+        try:
+            f1 = int(round(float(str(body["f1_mhz"]).replace(",", ".")) * 1e6))
+            f2 = int(round(float(str(body["f2_mhz"]).replace(",", ".")) * 1e6))
+            bw = float(body.get("bw_khz", 12.5)) * 1000
+        except (KeyError, TypeError, ValueError):
+            return bad("frequenze non valide")
+        if not (24e6 <= f1 <= 1766e6 and 24e6 <= f2 <= 1766e6) or abs(f1 - f2) < 25_000:
+            return bad("frequenze fuori copertura o troppo vicine (servono almeno 25 kHz)")
+        engine.command("dupcheck", {"f1": f1, "f2": f2, "bw": bw})
+        return web.json_response({"ok": True})
+
+    @routes.post("/api/dupcheck/cancel")
+    async def dupcheck_cancel(request):
+        engine.command("dupcheck_cancel")
+        return web.json_response({"ok": True})
+
     @routes.post("/api/calibrate/cancel")
     async def calibrate_cancel(request):
         engine.command("calib_cancel")

@@ -2,6 +2,13 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Verifica segnale doppio (v7.21): nuova prova in Ascolto per capire perché una trasmissione si sente su più
+frequenze. Misura il segnale grezzo della chiavetta a tre sintonie, nella configurazione dell'ascolto e, con il
+guadagno fisso, a due guadagni, e distingue: difetto della chiavetta legato alla sintonia, difetto della
+configurazione d'ascolto, intermodulazione per sovraccarico, segnale vero in aria (es. un altro ripetitore con lo
+stesso traffico). Indica anche la percentuale di campioni a fondo scala (saturazione). Provata nel simulatore sui
+cinque casi: ogni volta il verdetto giusto.
+
 Decodifica CW rifatta (v7.20): la 7.19 scriveva E e T a caso nelle pause (decodificava anche il solo rumore) e
 spezzava la portante dei beacon in file di T quando il segnale variava. Ora: si decodifica solo a squelch aperto;
 i livelli del segno e del rumore si misurano in dB, il primo solo a tasto giù (segue l'evanescenza fino a 12 dB al

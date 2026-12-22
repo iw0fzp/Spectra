@@ -163,6 +163,18 @@ app radio del telefono o in un lettore di rete. **Copia indirizzo** o **Scarica 
 qualità. Quando lo squelch è chiuso trasmette silenzio, così la connessione non cade. Con la password attiva
 l'indirizzo contiene una chiave che cambia quando cambi la password.
 
+**Verifica segnale doppio.** Se una trasmissione si sente anche su un'altra frequenza, scrivi la frequenza
+principale e quella della copia e premi **Verifica** mentre la principale trasmette. Spectra misura il segnale grezzo
+della chiavetta a tre sintonie diverse, nella configurazione dell'ascolto e, con il guadagno fisso, a due guadagni,
+e dice quale delle cause è:
+- **difetto della chiavetta legato alla sintonia** (immagine o ripiegamento): la copia cambia o sparisce spostando
+  la sintonia;
+- **difetto della configurazione d'ascolto**: la copia c'è solo come in ascolto (va segnalato);
+- **intermodulazione**: la chiavetta è sovraccaricata, la copia cala molto più del segnale vero abbassando il
+  guadagno; il rimedio è un guadagno più basso;
+- **segnale vero in aria**: la copia è stabile a ogni sintonia e cala come il segnale principale; di solito è un
+  altro ripetitore della stessa rete che porta lo stesso traffico.
+
 **Registrazione IQ (segnale grezzo).** Salva il segnale com'è arrivato dalla chiavetta (formato SigMF, leggibile
 da inspectrum, GNU Radio, SDR++) per analizzarlo dopo. Scegli frequenza centrale, larghezza, durata ed
 eventualmente una nota, poi **● Registra**. Durante la registrazione ascolto e scansione si fermano. I file
