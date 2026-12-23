@@ -281,3 +281,6 @@ button.mscan.off { color: #f08a8a; border-color: #7a3333; opacity: .85; }
 
 .warnrow { background: rgba(255, 170, 0, .12); border: 1px solid rgba(255, 170, 0, .45); border-radius: 8px; padding: 6px 10px; color: #ffcf66; align-items: center; }
 .gainfind { border-top: 1px solid var(--line, #2a2f36); padding-top: 8px; }
+
+/* campi password senza type="password" (niente proposta di salvarla nel portachiavi) */
+.pwmask { -webkit-text-security: disc; text-security: disc; font-family: inherit; }

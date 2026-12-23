@@ -14,24 +14,29 @@
   .login { width: 100%; max-width: 340px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 24px 22px; }
   .login .brand { justify-content: center; margin-bottom: 6px; }
   .login .by { text-align: center; color: var(--muted); font-size: 12px; margin: 0 0 20px; }
-  .login input[type=password] { width: 100%; margin: 6px 0 12px; font-size: 17px; padding: 10px 12px; }
+  .login #pw { width: 100%; margin: 6px 0 12px; font-size: 17px; padding: 10px 12px; }
   .login button { width: 100%; padding: 10px; font-size: 16px; margin-top: 14px; }
   .login .err { color: var(--red); min-height: 1.3em; margin: 10px 0 0; text-align: center; }
 </style>
 </head>
 <body>
-<form class="login" id="f">
+<div class="login" id="f">
   <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span></div>
   <p class="by">creato da IW0FZP</p>
   <label for="pw">Password</label>
-  <input id="pw" type="password" autocomplete="current-password" autofocus required>
+  <input id="pw" type="text" class="pwmask" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" autofocus>
   <label class="check"><input id="rem" type="checkbox" checked> Ricorda questo dispositivo per 90 giorni</label>
-  <button type="submit" class="primary">Entra</button>
+  <button type="button" class="primary" id="go">Entra</button>
   <p class="err" id="err"></p>
-</form>
+</div>
 <script>
-document.getElementById('f').onsubmit = async e => {
-  e.preventDefault();
+/* Niente modulo né campo «password»: così browser e portachiavi non propongono di salvarla. I caratteri
+   restano nascosti con -webkit-text-security; dove non è supportato si torna al campo password classico. */
+const pw = document.getElementById('pw');
+if (!(window.CSS && CSS.supports && CSS.supports('-webkit-text-security', 'disc'))) pw.type = 'password';
+pw.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); entra(); } });
+document.getElementById('go').onclick = () => entra();
+async function entra() {
   const err = document.getElementById('err'); err.textContent = '';
   try {
     const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -41,7 +46,7 @@ document.getElementById('f').onsubmit = async e => {
     err.textContent = j.error || ('Errore ' + r.status);
     document.getElementById('pw').select();
   } catch (_) { err.textContent = 'Spectra non risponde'; }
-};
+}
 </script>
 </body>
 </html>

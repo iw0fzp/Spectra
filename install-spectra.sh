@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.24, creato da IW0FZP.
+tablet o telefono). Versione 7.25, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -1035,6 +1035,11 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Niente proposta di salvare la password (v7.25): la pagina di accesso e i campi password delle Impostazioni (accesso
+e hotspot) non usano più un modulo con campo «password», quindi Safari, Chrome e i gestori di password non
+propongono di salvarla nel portachiavi. I caratteri restano nascosti; nei browser che non sanno nasconderli in
+questo modo si torna al campo password classico.
 
 Audio su iPhone con il silenzioso (v7.24): Safari trattava l'audio di Spectra come suoni di sottofondo e lo
 zittiva con l'interruttore del silenzioso. Ora la pagina si dichiara riproduzione audio, come un'app musicale
@@ -2317,7 +2322,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.24"
+__version__ = "7.25"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -11360,7 +11365,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.24</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.25</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -11849,7 +11854,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
     <p id="netStatus" class="mono">-</p>
     <div class="row">
       <label>Nome della rete hotspot<input id="hsName" maxlength="32" style="width:180px"></label>
-      <label>Nuova password (8-63 caratteri)<input id="hsPw" type="password" minlength="8" maxlength="63" style="width:200px" autocomplete="new-password"></label>
+      <label>Nuova password (8-63 caratteri)<input id="hsPw" type="text" class="pwmask" minlength="8" maxlength="63" style="width:200px" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"></label>
       <button id="btnHs">Salva</button>
     </div>
   </details>
@@ -11873,9 +11878,9 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
     <p class="hint">Con la password, chi apre Spectra dal telefono o dal computer deve prima entrare. Senza password chiunque sia sulla tua rete Wi-Fi (o sull'hotspot) può cambiare impostazioni e caricare aggiornamenti. Il flusso MP3 per VLC e app radio continua a funzionare: il suo indirizzo contiene una chiave, che cambia ogni volta che cambi la password. Password dimenticata: dal terminale del Raspberry <code>sudo rm ~/spectra/data/accesso.json && sudo systemctl restart spectra</code>.</p>
     <p id="auStatus" class="mono">-</p>
     <div class="row">
-      <label id="auOldL">Password attuale<input id="auOld" type="password" autocomplete="current-password" style="width:180px"></label>
-      <label>Nuova password (6-64 caratteri)<input id="auNew" type="password" autocomplete="new-password" maxlength="64" style="width:180px"></label>
-      <label>Ripeti la nuova<input id="auNew2" type="password" autocomplete="new-password" maxlength="64" style="width:180px"></label>
+      <label id="auOldL">Password attuale<input id="auOld" type="text" class="pwmask" style="width:180px" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"></label>
+      <label>Nuova password (6-64 caratteri)<input id="auNew" type="text" class="pwmask" maxlength="64" style="width:180px" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"></label>
+      <label>Ripeti la nuova<input id="auNew2" type="text" class="pwmask" maxlength="64" style="width:180px" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other"></label>
     </div>
     <div class="row">
       <button id="btnAuSave" class="primary">Salva password</button>
@@ -12040,24 +12045,29 @@ cat > static/login.html <<'__SPECTRA_FINE_FILE__'
   .login { width: 100%; max-width: 340px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 24px 22px; }
   .login .brand { justify-content: center; margin-bottom: 6px; }
   .login .by { text-align: center; color: var(--muted); font-size: 12px; margin: 0 0 20px; }
-  .login input[type=password] { width: 100%; margin: 6px 0 12px; font-size: 17px; padding: 10px 12px; }
+  .login #pw { width: 100%; margin: 6px 0 12px; font-size: 17px; padding: 10px 12px; }
   .login button { width: 100%; padding: 10px; font-size: 16px; margin-top: 14px; }
   .login .err { color: var(--red); min-height: 1.3em; margin: 10px 0 0; text-align: center; }
 </style>
 </head>
 <body>
-<form class="login" id="f">
+<div class="login" id="f">
   <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span></div>
   <p class="by">creato da IW0FZP</p>
   <label for="pw">Password</label>
-  <input id="pw" type="password" autocomplete="current-password" autofocus required>
+  <input id="pw" type="text" class="pwmask" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" autofocus>
   <label class="check"><input id="rem" type="checkbox" checked> Ricorda questo dispositivo per 90 giorni</label>
-  <button type="submit" class="primary">Entra</button>
+  <button type="button" class="primary" id="go">Entra</button>
   <p class="err" id="err"></p>
-</form>
+</div>
 <script>
-document.getElementById('f').onsubmit = async e => {
-  e.preventDefault();
+/* Niente modulo né campo «password»: così browser e portachiavi non propongono di salvarla. I caratteri
+   restano nascosti con -webkit-text-security; dove non è supportato si torna al campo password classico. */
+const pw = document.getElementById('pw');
+if (!(window.CSS && CSS.supports && CSS.supports('-webkit-text-security', 'disc'))) pw.type = 'password';
+pw.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); entra(); } });
+document.getElementById('go').onclick = () => entra();
+async function entra() {
   const err = document.getElementById('err'); err.textContent = '';
   try {
     const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -12067,7 +12077,7 @@ document.getElementById('f').onsubmit = async e => {
     err.textContent = j.error || ('Errore ' + r.status);
     document.getElementById('pw').select();
   } catch (_) { err.textContent = 'Spectra non risponde'; }
-};
+}
 </script>
 </body>
 </html>
@@ -12357,6 +12367,9 @@ button.mscan.off { color: #f08a8a; border-color: #7a3333; opacity: .85; }
 
 .warnrow { background: rgba(255, 170, 0, .12); border: 1px solid rgba(255, 170, 0, .45); border-radius: 8px; padding: 6px 10px; color: #ffcf66; align-items: center; }
 .gainfind { border-top: 1px solid var(--line, #2a2f36); padding-top: 8px; }
+
+/* campi password senza type="password" (niente proposta di salvarla nel portachiavi) */
+.pwmask { -webkit-text-security: disc; text-security: disc; font-family: inherit; }
 __SPECTRA_FINE_FILE__
 
 cat > static/app.js <<'__SPECTRA_FINE_FILE__'
@@ -12392,6 +12405,9 @@ async function api(method, url, body) {
    l'interruttore del silenzioso. Si dichiara che è riproduzione (come un'app musicale): con l'Audio Session API
    (Safari 16.4 e successivi) e, per i sistemi più vecchi, con un <audio> muto in loop avviato dallo stesso tocco,
    che porta la pagina nella categoria «playback». */
+// campi password: dove i caratteri non si possono nascondere via CSS torna il campo password classico
+if (!(window.CSS && CSS.supports && CSS.supports('-webkit-text-security', 'disc')))
+  document.querySelectorAll('.pwmask').forEach(i => { i.type = 'password'; });
 let silentEl = null;
 function iosPlayback() {
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) { }

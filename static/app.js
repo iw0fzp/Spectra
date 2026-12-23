@@ -30,6 +30,9 @@ async function api(method, url, body) {
    l'interruttore del silenzioso. Si dichiara che è riproduzione (come un'app musicale): con l'Audio Session API
    (Safari 16.4 e successivi) e, per i sistemi più vecchi, con un <audio> muto in loop avviato dallo stesso tocco,
    che porta la pagina nella categoria «playback». */
+// campi password: dove i caratteri non si possono nascondere via CSS torna il campo password classico
+if (!(window.CSS && CSS.supports && CSS.supports('-webkit-text-security', 'disc')))
+  document.querySelectorAll('.pwmask').forEach(i => { i.type = 'password'; });
 let silentEl = null;
 function iosPlayback() {
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) { }

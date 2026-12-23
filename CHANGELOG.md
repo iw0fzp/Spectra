@@ -2,6 +2,11 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Niente proposta di salvare la password (v7.25): la pagina di accesso e i campi password delle Impostazioni (accesso
+e hotspot) non usano più un modulo con campo «password», quindi Safari, Chrome e i gestori di password non
+propongono di salvarla nel portachiavi. I caratteri restano nascosti; nei browser che non sanno nasconderli in
+questo modo si torna al campo password classico.
+
 Audio su iPhone con il silenzioso (v7.24): Safari trattava l'audio di Spectra come suoni di sottofondo e lo
 zittiva con l'interruttore del silenzioso. Ora la pagina si dichiara riproduzione audio, come un'app musicale
 (Audio Session API, da iOS 16.4); sui sistemi più vecchi si avvia insieme un audio muto in loop che ottiene lo
