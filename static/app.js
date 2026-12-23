@@ -26,9 +26,30 @@ async function api(method, url, body) {
 }
 
 /* ---------------- audio nel browser ---------------- */
+/* iPhone e iPad: senza indicazioni Safari tratta l'audio della pagina come «ambiente» e lo zittisce con
+   l'interruttore del silenzioso. Si dichiara che è riproduzione (come un'app musicale): con l'Audio Session API
+   (Safari 16.4 e successivi) e, per i sistemi più vecchi, con un <audio> muto in loop avviato dallo stesso tocco,
+   che porta la pagina nella categoria «playback». */
+let silentEl = null;
+function iosPlayback() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) { }
+  if (navigator.audioSession || !/iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) || !('ontouchend' in document)) return;
+  if (!silentEl) {
+    const n = 800, b = new DataView(new ArrayBuffer(44 + n));          // WAV 8 kHz, 8 bit, 0,1 s di silenzio
+    const w = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); b.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true);
+    b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 8000, true); b.setUint32(28, 8000, true);
+    b.setUint16(32, 1, true); b.setUint16(34, 8, true); w(36, 'data'); b.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) b.setUint8(44 + i, 128);
+    silentEl = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' })));
+    silentEl.loop = true; silentEl.setAttribute('playsinline', '');
+  }
+  silentEl.play().catch(() => { });
+}
 const player = {
   ctx: null, gain: null, next: 0, on: false,
   start() {
+    iosPlayback();
     if (!this.ctx) {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
       this.gain = this.ctx.createGain(); this.gain.connect(this.ctx.destination);
@@ -36,7 +57,7 @@ const player = {
     }
     this.ctx.resume(); this.on = true;
   },
-  stop() { this.on = false; },
+  stop() { this.on = false; if (silentEl) silentEl.pause(); },
   push(rate, i16) {
     if (!this.on || !this.ctx) return;
     const n = i16.length; if (!n) return;

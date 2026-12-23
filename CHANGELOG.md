@@ -2,6 +2,11 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Audio su iPhone con il silenzioso (v7.24): Safari trattava l'audio di Spectra come suoni di sottofondo e lo
+zittiva con l'interruttore del silenzioso. Ora la pagina si dichiara riproduzione audio, come un'app musicale
+(Audio Session API, da iOS 16.4); sui sistemi più vecchi si avvia insieme un audio muto in loop che ottiene lo
+stesso effetto. Su computer e Android non cambia niente.
+
 Saturazione della chiavetta (v7.22): un trasmettitore forte e vicino satura la chiavetta, che ha un convertitore a
 8 bit, e le fa creare copie false della trasmissione su altre frequenze (intermodulazione). Ora Spectra misura sempre la saturazione (in ascolto e per ogni finestra della scansione)
 e, sopra lo 0,1% di campioni a fondo scala, mostra sotto la frequenza l'avviso «⚠ Chiavetta saturata» con il

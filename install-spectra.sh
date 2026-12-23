@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.23, creato da IW0FZP.
+tablet o telefono). Versione 7.24, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -997,7 +997,7 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 | La stessa trasmissione si sente su più frequenze | Quasi sempre la chiavetta è saturata da un trasmettitore vicino: guarda l'avviso «Chiavetta saturata», usa Trova il guadagno giusto e la Verifica segnale doppio. |
 | La chiavetta si stacca da sola | Quasi sempre è l'alimentatore: guarda Impostazioni → Raspberry → Alimentazione e temperatura e usa quello ufficiale da 3 A. |
 | Audio a scatti | Wi-Fi debole tra telefono e Raspberry: avvicinati o usa il cavo di rete. |
-| Nessun audio | Premi 🔇 Audio spento in alto; controlla lo squelch. |
+| Nessun audio | Premi 🔇 Audio spento in alto; controlla lo squelch. Su iPhone l'audio di Spectra si sente anche con il silenzioso attivo (da iOS 16.4); su sistemi più vecchi, se resta muto, togli il silenzioso. |
 | Il digitale non decodifica | Controlla il PPM, scegli il modo esatto invece di AUTO, guarda la scheda Decoder. Per il DMR prova anche digiham. |
 | Lo scanner si ferma su canali vuoti | Alza la soglia, imposta un guadagno fisso, escludi i birdie; nei banchi AUTO attiva «Solo digitali confermati». |
 | «Non sicura» nel browser | Installa il certificato (Impostazioni → Connessione sicura). |
@@ -1035,6 +1035,11 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Audio su iPhone con il silenzioso (v7.24): Safari trattava l'audio di Spectra come suoni di sottofondo e lo
+zittiva con l'interruttore del silenzioso. Ora la pagina si dichiara riproduzione audio, come un'app musicale
+(Audio Session API, da iOS 16.4); sui sistemi più vecchi si avvia insieme un audio muto in loop che ottiene lo
+stesso effetto. Su computer e Android non cambia niente.
 
 Saturazione della chiavetta (v7.22): un trasmettitore forte e vicino satura la chiavetta, che ha un convertitore a
 8 bit, e le fa creare copie false della trasmissione su altre frequenze (intermodulazione). Ora Spectra misura sempre la saturazione (in ascolto e per ogni finestra della scansione)
@@ -2312,7 +2317,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.23"
+__version__ = "7.24"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -11355,7 +11360,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.23</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.24</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -12383,9 +12388,30 @@ async function api(method, url, body) {
 }
 
 /* ---------------- audio nel browser ---------------- */
+/* iPhone e iPad: senza indicazioni Safari tratta l'audio della pagina come «ambiente» e lo zittisce con
+   l'interruttore del silenzioso. Si dichiara che è riproduzione (come un'app musicale): con l'Audio Session API
+   (Safari 16.4 e successivi) e, per i sistemi più vecchi, con un <audio> muto in loop avviato dallo stesso tocco,
+   che porta la pagina nella categoria «playback». */
+let silentEl = null;
+function iosPlayback() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) { }
+  if (navigator.audioSession || !/iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) || !('ontouchend' in document)) return;
+  if (!silentEl) {
+    const n = 800, b = new DataView(new ArrayBuffer(44 + n));          // WAV 8 kHz, 8 bit, 0,1 s di silenzio
+    const w = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); b.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true);
+    b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 8000, true); b.setUint32(28, 8000, true);
+    b.setUint16(32, 1, true); b.setUint16(34, 8, true); w(36, 'data'); b.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) b.setUint8(44 + i, 128);
+    silentEl = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' })));
+    silentEl.loop = true; silentEl.setAttribute('playsinline', '');
+  }
+  silentEl.play().catch(() => { });
+}
 const player = {
   ctx: null, gain: null, next: 0, on: false,
   start() {
+    iosPlayback();
     if (!this.ctx) {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
       this.gain = this.ctx.createGain(); this.gain.connect(this.ctx.destination);
@@ -12393,7 +12419,7 @@ const player = {
     }
     this.ctx.resume(); this.on = true;
   },
-  stop() { this.on = false; },
+  stop() { this.on = false; if (silentEl) silentEl.pause(); },
   push(rate, i16) {
     if (!this.on || !this.ctx) return;
     const n = i16.length; if (!n) return;

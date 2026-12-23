@@ -472,7 +472,7 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 | La stessa trasmissione si sente su più frequenze | Quasi sempre la chiavetta è saturata da un trasmettitore vicino: guarda l'avviso «Chiavetta saturata», usa Trova il guadagno giusto e la Verifica segnale doppio. |
 | La chiavetta si stacca da sola | Quasi sempre è l'alimentatore: guarda Impostazioni → Raspberry → Alimentazione e temperatura e usa quello ufficiale da 3 A. |
 | Audio a scatti | Wi-Fi debole tra telefono e Raspberry: avvicinati o usa il cavo di rete. |
-| Nessun audio | Premi 🔇 Audio spento in alto; controlla lo squelch. |
+| Nessun audio | Premi 🔇 Audio spento in alto; controlla lo squelch. Su iPhone l'audio di Spectra si sente anche con il silenzioso attivo (da iOS 16.4); su sistemi più vecchi, se resta muto, togli il silenzioso. |
 | Il digitale non decodifica | Controlla il PPM, scegli il modo esatto invece di AUTO, guarda la scheda Decoder. Per il DMR prova anche digiham. |
 | Lo scanner si ferma su canali vuoti | Alza la soglia, imposta un guadagno fisso, escludi i birdie; nei banchi AUTO attiva «Solo digitali confermati». |
 | «Non sicura» nel browser | Installa il certificato (Impostazioni → Connessione sicura). |
