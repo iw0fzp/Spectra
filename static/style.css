@@ -288,7 +288,16 @@ button.mscan.off { color: #f08a8a; border-color: #7a3333; opacity: .85; }
 .rxpick { margin-bottom: 6px; }
 .rxpick select { min-width: 260px; }
 
-/* cursore di sintonia sotto lo spettro: allineato all'area del grafico (asse dB a sinistra di 40 px) */
-.tune-row { display: flex; align-items: center; gap: 10px; padding: 2px 4px 0 40px; }
-.tune-row input[type=range] { flex: 1; margin: 0; accent-color: #62f5b0; height: 22px; }
-.tune-val { font-variant-numeric: tabular-nums; color: #62f5b0; font-size: 13px; white-space: nowrap; min-width: 92px; text-align: right; }
+/* cursore di sintonia sotto lo spettro: il binario ricalca l'area del grafico (stessa scala delle frequenze) */
+.tune-row { position: relative; height: 30px; margin-top: 2px; }
+.tune-track { position: absolute; top: 4px; height: 22px; left: 40px; border-radius: 4px; cursor: pointer; touch-action: none;
+  background: linear-gradient(#0000 9px, rgba(110,190,150,.28) 9px, rgba(110,190,150,.28) 13px, #0000 13px); outline: none; }
+.tune-track:focus-visible { box-shadow: 0 0 0 1px rgba(98,245,176,.6); }
+.tune-off { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(255,255,255,.05) 0 3px, #0000 3px 6px); pointer-events: none; }
+.tune-off-l { left: 0; } .tune-off-r { right: 0; }
+.tune-thumb { position: absolute; top: 0; width: 14px; height: 22px; margin-left: -7px; border-radius: 3px; background: #62f5b0;
+  box-shadow: 0 0 6px rgba(98,245,176,.7); pointer-events: none; }
+.tune-thumb::after { content: ""; position: absolute; left: 6px; top: -4px; width: 2px; height: 4px; background: #62f5b0; }
+.tune-val { position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 12px;
+  color: #04070a; background: #62f5b0; border-radius: 3px; padding: 1px 5px; font-variant-numeric: tabular-nums; display: none; }
+.tune-track.drag .tune-val { display: block; }

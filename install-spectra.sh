@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.29, creato da IW0FZP.
+tablet o telefono). Versione 7.30, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -691,14 +691,17 @@ chiavetta: mentre sono attivi, ascolto e scansione si fermano e ripartono quando
 - **Banda**: 6,25 kHz (NXDN48, dPMR), 8 kHz (AM aeronautica), 12,5 kHz (FM stretta, DMR, D-STAR), 25 kHz
   (FM larga).
 - **−25k −12,5k +12,5k +25k** spostano la frequenza di un canale.
-- **Cursore di sintonia**: sotto lo spettro, sopra la riga «In ascolto · … MHz · fondo · picco», c'è un cursore
-  allineato al grafico. Trascinandolo la frequenza d'ascolto si sposta avanti e indietro dentro la banda mostrata
-  (passi di 1,25 kHz; con le frecce della tastiera passo per passo), e la frequenza grande in alto la segue.
-  Il ricevitore resta fermo: cambia solo la sintonia digitale, quindi l'audio non si interrompe. Il cursore
-  arriva fino a 100 kHz dal centro della banda, dove arriva il filtro d'ingresso. Con le RTL-SDR, se il canale
-  finirebbe sul centro esatto della banda (dove la chiavetta ha un disturbo fisso), Spectra risintonizza la
-  chiavetta e la banda mostrata si sposta. Anche un clic sullo spettro, dentro la banda, sintonizza allo stesso
-  modo. La frequenza scritta nel campo resta quella di partenza.
+- **Cursore di sintonia**: sotto lo spettro, sopra la riga «In ascolto · … MHz · fondo · picco», c'è un binario
+  lungo esattamente quanto il grafico: ogni punto del binario è la frequenza che sta sopra nello spettro. Tocca o
+  trascina in qualunque punto (anche col dito sul telefono); mentre trascini una linea verde sullo spettro mostra
+  dove stai andando e l'ascolto segue. Al rilascio il cursore si centra da solo sul segnale vicino (sul canale da
+  6,25 kHz esatto, se il segnale ci sta sopra); in una zona senza segnali resta dove l'hai lasciato. Il ricevitore
+  resta fermo: cambia solo la sintonia digitale, quindi l'audio non si interrompe. Le zone tratteggiate ai lati
+  sono fuori dal filtro d'ingresso (oltre 100 kHz dal centro) e non si raggiungono. Con la tastiera: frecce ← →
+  passi di 1,25 kHz, Pagina su/giù 12,5 kHz. Con le RTL-SDR, se il canale finirebbe sul centro esatto della banda
+  (dove la chiavetta ha un disturbo fisso), Spectra risintonizza la chiavetta e la banda mostrata si sposta. Anche
+  un clic sullo spettro, dentro la banda, sintonizza e aggancia allo stesso modo. La frequenza scritta nel campo
+  resta quella di partenza.
 - **★ Memorizza** salva frequenza, modo, banda, squelch e slot in una memoria.
 
 **Testo del CW.** In modo CW, sotto la frequenza compare una riga con il testo decodificato, la velocità in
@@ -1079,6 +1082,17 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Cursore di sintonia rifatto (v7.30): il cursore del browser era più corto del grafico (accanto c'era la casella della
+frequenza), quindi le sue posizioni non corrispondevano a quelle dello spettro; sul telefono si spostava solo
+trascinando il pallino e gli aggiornamenti dello spettro lo riportavano indietro. Ora è un binario disegnato da
+Spectra, con la stessa posizione e la stessa larghezza dell'area del grafico: si tocca o si trascina in qualunque
+punto, anche col dito, e nessun aggiornamento lo sposta mentre lo si usa. Mentre si trascina una linea sullo
+spettro mostra la destinazione; al rilascio si centra sul segnale vicino (baricentro della potenza nel canale,
+sul canale da 6,25 kHz esatto se ci cade vicino), e lo stesso vale per il clic sullo spettro. Le richieste di
+sintonia partono una alla volta, così l'ultima scelta è sempre quella che resta. Le zone fuori dal filtro
+d'ingresso sono tratteggiate. Corretta anche la posizione dei punti dello spettro, che erano spostati fino a mezzo
+kHz verso i bordi.
 
 Scelta del ricevitore e profili, cursore di sintonia (v7.29): in cima alle Impostazioni si sceglie il
 ricevitore: RTL-SDR generica (V2), RTL-SDR Blog V3 o Airspy Mini. Ogni modello ha il suo profilo (guadagno,
@@ -2410,7 +2424,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.29"
+__version__ = "7.30"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -12197,7 +12211,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.29</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.30</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -12238,7 +12252,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </section>
 
 <canvas id="canvas" height="170"></canvas>
-<div id="tuneRow" class="tune-row" hidden title="Sintonia: sposta la frequenza d'ascolto dentro la banda mostrata, senza buchi nell'audio (frecce ← → della tastiera per passi fini)"><input id="tuneSlider" type="range" min="0" max="1" step="1250" aria-label="Sintonia"><span id="tuneVal" class="tune-val"></span></div>
+<div id="tuneRow" class="tune-row" hidden><div id="tuneTrack" class="tune-track" tabindex="0" role="slider" aria-label="Sintonia" title="Sintonia: tocca o trascina per spostare la frequenza d'ascolto dentro la banda mostrata; al rilascio si centra sul segnale vicino. Frecce ← → passi di 1,25 kHz, Pagina su/giù 12,5 kHz."><div class="tune-off tune-off-l"></div><div class="tune-off tune-off-r"></div><div id="tuneThumb" class="tune-thumb"><span id="tuneVal" class="tune-val"></span></div></div></div>
 <div id="canvasLbl" class="canvas-lbl">&nbsp;</div>
 
 <nav class="tabs" id="mainTabs">
@@ -13215,10 +13229,19 @@ button.mscan.off { color: #f08a8a; border-color: #7a3333; opacity: .85; }
 .rxpick { margin-bottom: 6px; }
 .rxpick select { min-width: 260px; }
 
-/* cursore di sintonia sotto lo spettro: allineato all'area del grafico (asse dB a sinistra di 40 px) */
-.tune-row { display: flex; align-items: center; gap: 10px; padding: 2px 4px 0 40px; }
-.tune-row input[type=range] { flex: 1; margin: 0; accent-color: #62f5b0; height: 22px; }
-.tune-val { font-variant-numeric: tabular-nums; color: #62f5b0; font-size: 13px; white-space: nowrap; min-width: 92px; text-align: right; }
+/* cursore di sintonia sotto lo spettro: il binario ricalca l'area del grafico (stessa scala delle frequenze) */
+.tune-row { position: relative; height: 30px; margin-top: 2px; }
+.tune-track { position: absolute; top: 4px; height: 22px; left: 40px; border-radius: 4px; cursor: pointer; touch-action: none;
+  background: linear-gradient(#0000 9px, rgba(110,190,150,.28) 9px, rgba(110,190,150,.28) 13px, #0000 13px); outline: none; }
+.tune-track:focus-visible { box-shadow: 0 0 0 1px rgba(98,245,176,.6); }
+.tune-off { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(255,255,255,.05) 0 3px, #0000 3px 6px); pointer-events: none; }
+.tune-off-l { left: 0; } .tune-off-r { right: 0; }
+.tune-thumb { position: absolute; top: 0; width: 14px; height: 22px; margin-left: -7px; border-radius: 3px; background: #62f5b0;
+  box-shadow: 0 0 6px rgba(98,245,176,.7); pointer-events: none; }
+.tune-thumb::after { content: ""; position: absolute; left: 6px; top: -4px; width: 2px; height: 4px; background: #62f5b0; }
+.tune-val { position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 12px;
+  color: #04070a; background: #62f5b0; border-radius: 3px; padding: 1px 5px; font-variant-numeric: tabular-nums; display: none; }
+.tune-track.drag .tune-val { display: block; }
 __SPECTRA_FINE_FILE__
 
 cat > static/app.js <<'__SPECTRA_FINE_FILE__'
@@ -13627,6 +13650,11 @@ function drawSpectrum(m) {
   g.save(); g.beginPath(); g.rect(L, T, PW, B - T); g.clip();
   // canale in ascolto e squelch, oppure soglia di scansione
   let thrLine = null;
+  if (m.freq && tunePreview !== null && Math.abs(tunePreview - m.freq) >= 1) {
+    const xp = Math.round(fx(tunePreview)) + .5;
+    g.strokeStyle = 'rgba(98,245,176,.9)'; g.lineWidth = 1.5 * dpr;
+    g.beginPath(); g.moveTo(xp, T); g.lineTo(xp, B); g.stroke(); g.lineWidth = 1;
+  }
   if (m.freq) {
     const x0 = fx(m.freq - m.bw / 2), x1 = fx(m.freq + m.bw / 2);
     g.fillStyle = 'rgba(74,168,255,.13)'; g.fillRect(x0, T, x1 - x0, B - T);
@@ -13636,7 +13664,7 @@ function drawSpectrum(m) {
     thrLine = [x0, x1, m.floor + sq];
   } else if (m.thr != null) thrLine = [L, L + PW, m.floor + m.thr];
   // traccia: riempimento sfumato, picchi trattenuti, linea luminosa
-  const px = i => L + i / (n - 1) * PW;
+  const px = i => L + (i + 0.5) / n * PW;      // ogni punto è il centro della sua fascia di frequenze
   const key = `${m.center}:${m.span}:${n}`;
   if (!specPeak || specKey !== key) { specPeak = Float32Array.from(m.db); specKey = key; }
   else for (let i = 0; i < n; i++) specPeak[i] = Math.max(m.db[i], specPeak[i] - 0.4);
@@ -13662,52 +13690,113 @@ function drawSpectrum(m) {
 cv.onclick = e => {
   if (!lastSpec || STATUS.state === 'idle') return;
   const pw = cv.clientWidth - AX_L - 4, x = e.offsetX - AX_L; if (x < 0 || x > pw) return;
-  const f = Math.round((lastSpec.center - lastSpec.span / 2 + x / pw * lastSpec.span) / 1250) * 1250;
-  if (STATUS.state === 'listen' && lastSpec.freq && tuneOk(f)) fineTune(f, true);   // dentro la banda: senza buchi
-  else listenTo(f / 1e6);
+  const raw = lastSpec.center - lastSpec.span / 2 + x / pw * lastSpec.span;
+  if (STATUS.state === 'listen' && lastSpec.freq && tuneOk(raw)) {
+    // dentro la banda: sintonia digitale senza buchi, centrata sul segnale vicino come col cursore
+    const f = tuneClamp(tuneSnap(Math.round(raw / 250) * 250));
+    tuneUser = Date.now(); tunePreview = f; tuneShow(f); drawSpectrum(lastSpec); fineTune(f, true);
+  } else listenTo(Math.round(raw / 1250) * 1250 / 1e6);
 };
 
 /* ---------------- cursore di sintonia ---------------- */
-// Copre tutta la banda dello spettro (così è allineato al grafico); si ferma dove arriva il filtro
-// d'ingresso dell'ascolto (±100 kHz dal centro, meno metà del canale), come il motore.
+// Disegnato da Spectra (non il cursore del browser): il binario ha la stessa posizione e la stessa larghezza
+// dell'area del grafico, quindi ogni punto del cursore è la frequenza che sta sopra nello spettro. Si tocca o si
+// trascina ovunque; al rilascio si centra sul segnale vicino. Arriva fino a ±100 kHz dal centro (filtro
+// d'ingresso dell'ascolto, come nel motore); le zone oltre sono tratteggiate.
 const TUNE_EDGE = 100000;
-let tuneDrag = false, tuneLast = 0, tuneTimer = null, tuneWant = null;
+let tuneDrag = false, tuneLast = 0, tuneTimer = null, tuneWant = null, tuneUser = 0, tunePreview = null;
 function tuneLimits() {
   const m = lastSpec; if (!m || !m.freq) return null;
   const half = TUNE_EDGE - (m.bw || 12500) / 2;
   return [m.center - half, m.center + half];
 }
 function tuneOk(f) { const l = tuneLimits(); return !!l && f >= l[0] && f <= l[1]; }
+function tuneClamp(f) { const l = tuneLimits(); return l ? Math.min(l[1], Math.max(l[0], f)) : f; }
+function tunePW() { return cv.clientWidth - AX_L - 4; }
+function tuneX2F(x) { const m = lastSpec; return m.center - m.span / 2 + x / tunePW() * m.span; }
+function tuneF2X(f) { const m = lastSpec; return (f - (m.center - m.span / 2)) / m.span * tunePW(); }
+// una richiesta alla volta, sempre con l'ultima frequenza scelta: due richieste in viaggio insieme possono
+// arrivare in ordine inverso e lasciare il ricevitore sulla frequenza sbagliata
+let tuneBusy = false, tuneSent = null;
+function tunePump() {
+  if (tuneBusy || tuneWant === null || tuneWant === tuneSent) return;
+  tuneBusy = true; tuneSent = tuneWant; tuneLast = Date.now();
+  api('POST', '/api/tune', { freq_mhz: tuneSent / 1e6 }).catch(() => { }).finally(() => { tuneBusy = false; tunePump(); });
+}
 function fineTune(f, now) {
   tuneWant = f;
-  $('#tuneVal').textContent = fmtF(f) + ' MHz';
-  const send = () => { tuneTimer = null; tuneLast = Date.now(); const v = tuneWant; api('POST', '/api/tune', { freq_mhz: v / 1e6 }).catch(() => { }); };
-  if (now || Date.now() - tuneLast > 120) { clearTimeout(tuneTimer); send(); }
-  else if (!tuneTimer) tuneTimer = setTimeout(send, 120);
+  if (now || Date.now() - tuneLast > 120) { clearTimeout(tuneTimer); tuneTimer = null; tunePump(); }
+  else if (!tuneTimer) tuneTimer = setTimeout(() => { tuneTimer = null; tunePump(); }, 120);
+}
+// aggancio al segnale: baricentro della potenza sopra il fondo dentro un canale intorno al punto scelto;
+// se cade a meno di 1,5 kHz da un canale da 6,25 kHz si prende il canale esatto
+function tuneSnap(f) {
+  const m = lastSpec; if (!m || !m.db) return f;
+  const n = m.db.length, bw = m.bw || 12500, lo = m.center - m.span / 2;
+  const i0 = Math.max(0, Math.floor((f - bw - lo) / m.span * n)), i1 = Math.min(n - 1, Math.ceil((f + bw - lo) / m.span * n));
+  let pk = -1e9, ipk = -1;
+  for (let i = i0; i <= i1; i++) if (m.db[i] > pk) { pk = m.db[i]; ipk = i; }
+  if (ipk < 0 || pk < m.floor + 10) return f;                     // niente di chiaro vicino: resta dov'è
+  const half = Math.max(2, Math.round(bw / 2 / m.span * n));
+  let sw = 0, sf = 0;
+  for (let i = Math.max(0, ipk - half); i <= Math.min(n - 1, ipk + half); i++) {
+    const v = m.db[i] - (m.floor + 6); if (v <= 0) continue;
+    const w = Math.pow(10, v / 10); sw += w; sf += w * (lo + (i + 0.5) / n * m.span);
+  }
+  if (!sw) return f;
+  const c = sf / sw, grid = Math.round(c / 6250) * 6250;
+  return Math.abs(c - grid) < 1500 ? grid : Math.round(c / 250) * 250;
+}
+function tuneShow(f) {
+  const th = $('#tuneThumb'); th.style.left = tuneF2X(f) + 'px';
+  $('#tuneVal').textContent = fmtF(f);
+  $('#tuneTrack').setAttribute('aria-valuenow', String(f));
 }
 function syncTune(m) {
-  const row = $('#tuneRow'), sl = $('#tuneSlider');
+  const row = $('#tuneRow'), tr = $('#tuneTrack');
   const on = STATUS.state === 'listen' && m.freq;
-  row.hidden = !on; if (!on) return;
-  const lo = m.center - m.span / 2, hi = m.center + m.span / 2;
-  if (+sl.min !== lo || +sl.max !== hi) { sl.min = lo; sl.max = hi; }
-  if (!tuneDrag && tuneWant === null) { sl.value = m.freq; $('#tuneVal').textContent = fmtF(m.freq) + ' MHz'; }
-  if (tuneWant !== null && Math.abs(m.freq - tuneWant) < 1) tuneWant = null;     // il motore è arrivato
+  row.hidden = !on; if (!on) { tunePreview = null; return; }
+  tr.style.width = tunePW() + 'px';
+  const l = tuneLimits();
+  $('.tune-off-l', tr).style.width = Math.max(0, tuneF2X(l[0])) + 'px';
+  $('.tune-off-r', tr).style.width = Math.max(0, tunePW() - tuneF2X(l[1])) + 'px';
+  if (tuneWant !== null && !tuneBusy && Math.abs(m.freq - tuneWant) < 1) { tuneWant = null; tuneSent = null; }   // il motore è arrivato
+  if (!tuneDrag && Date.now() - tuneUser > 1500) { tunePreview = null; tuneShow(m.freq); }
 }
 {
-  const sl = $('#tuneSlider');
-  const clampTo = v => { const l = tuneLimits(); if (!l) return v; return Math.min(l[1], Math.max(l[0], v)); };
-  sl.addEventListener('pointerdown', () => { tuneDrag = true; });
-  const end = () => { if (!tuneDrag) return; tuneDrag = false; fineTune(clampTo(+sl.value), true); };
-  sl.addEventListener('pointerup', end); sl.addEventListener('pointercancel', end);
-  sl.addEventListener('input', () => {
-    const v = Math.round(clampTo(+sl.value) / 1250) * 1250;
-    if (v !== +sl.value) sl.value = v;
-    fineTune(v, false);
+  const tr = $('#tuneTrack');
+  const at = e => { const r = tr.getBoundingClientRect(); return tuneClamp(Math.round(tuneX2F(e.clientX - r.left) / 250) * 250); };
+  const show = f => { tuneUser = Date.now(); tunePreview = f; tuneShow(f); if (lastSpec) drawSpectrum(lastSpec); };
+  let downX = 0, moved = false;
+  tr.addEventListener('pointerdown', e => {
+    if (!lastSpec || !lastSpec.freq) return;
+    tuneDrag = true; moved = false; downX = e.clientX;
+    tr.classList.add('drag'); tr.setPointerCapture(e.pointerId); show(at(e)); e.preventDefault();
   });
-  sl.addEventListener('change', () => { tuneDrag = false; fineTune(Math.round(clampTo(+sl.value) / 1250) * 1250, true); });
+  tr.addEventListener('pointermove', e => {
+    if (!tuneDrag) return;
+    if (Math.abs(e.clientX - downX) > 3) moved = true;
+    const f = at(e); show(f);
+    if (moved) fineTune(f, false);          // si ascolta mentre si trascina; un tocco secco aspetta il rilascio
+  });
+  const end = e => {
+    if (!tuneDrag) return;
+    tuneDrag = false; tr.classList.remove('drag');
+    const f = tuneClamp(tuneSnap(at(e)));
+    tuneUser = Date.now(); tunePreview = f; tuneShow(f); if (lastSpec) drawSpectrum(lastSpec); fineTune(f, true);
+  };
+  tr.addEventListener('pointerup', end); tr.addEventListener('pointercancel', end);
+  tr.addEventListener('keydown', e => {
+    if (!lastSpec || !lastSpec.freq) return;
+    const d = { ArrowLeft: -1250, ArrowRight: 1250, ArrowDown: -1250, ArrowUp: 1250, PageDown: -12500, PageUp: 12500 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const base = tunePreview ?? tuneWant ?? lastSpec.freq;
+    const f = tuneClamp(Math.round((base + d) / 1250) * 1250);
+    tuneUser = Date.now(); tunePreview = f; tuneShow(f); drawSpectrum(lastSpec); fineTune(f, false);
+  });
+  window.addEventListener('resize', () => { if (lastSpec && !$('#tuneRow').hidden) syncTune(lastSpec); });
 }
-
 /* ---------------- ascolto ---------------- */
 function listenTo(fmhz, mode, bw) {
   $('#lFreq').value = (+fmhz).toFixed(5);

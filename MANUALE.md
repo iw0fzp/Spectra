@@ -161,14 +161,17 @@ chiavetta: mentre sono attivi, ascolto e scansione si fermano e ripartono quando
 - **Banda**: 6,25 kHz (NXDN48, dPMR), 8 kHz (AM aeronautica), 12,5 kHz (FM stretta, DMR, D-STAR), 25 kHz
   (FM larga).
 - **−25k −12,5k +12,5k +25k** spostano la frequenza di un canale.
-- **Cursore di sintonia**: sotto lo spettro, sopra la riga «In ascolto · … MHz · fondo · picco», c'è un cursore
-  allineato al grafico. Trascinandolo la frequenza d'ascolto si sposta avanti e indietro dentro la banda mostrata
-  (passi di 1,25 kHz; con le frecce della tastiera passo per passo), e la frequenza grande in alto la segue.
-  Il ricevitore resta fermo: cambia solo la sintonia digitale, quindi l'audio non si interrompe. Il cursore
-  arriva fino a 100 kHz dal centro della banda, dove arriva il filtro d'ingresso. Con le RTL-SDR, se il canale
-  finirebbe sul centro esatto della banda (dove la chiavetta ha un disturbo fisso), Spectra risintonizza la
-  chiavetta e la banda mostrata si sposta. Anche un clic sullo spettro, dentro la banda, sintonizza allo stesso
-  modo. La frequenza scritta nel campo resta quella di partenza.
+- **Cursore di sintonia**: sotto lo spettro, sopra la riga «In ascolto · … MHz · fondo · picco», c'è un binario
+  lungo esattamente quanto il grafico: ogni punto del binario è la frequenza che sta sopra nello spettro. Tocca o
+  trascina in qualunque punto (anche col dito sul telefono); mentre trascini una linea verde sullo spettro mostra
+  dove stai andando e l'ascolto segue. Al rilascio il cursore si centra da solo sul segnale vicino (sul canale da
+  6,25 kHz esatto, se il segnale ci sta sopra); in una zona senza segnali resta dove l'hai lasciato. Il ricevitore
+  resta fermo: cambia solo la sintonia digitale, quindi l'audio non si interrompe. Le zone tratteggiate ai lati
+  sono fuori dal filtro d'ingresso (oltre 100 kHz dal centro) e non si raggiungono. Con la tastiera: frecce ← →
+  passi di 1,25 kHz, Pagina su/giù 12,5 kHz. Con le RTL-SDR, se il canale finirebbe sul centro esatto della banda
+  (dove la chiavetta ha un disturbo fisso), Spectra risintonizza la chiavetta e la banda mostrata si sposta. Anche
+  un clic sullo spettro, dentro la banda, sintonizza e aggancia allo stesso modo. La frequenza scritta nel campo
+  resta quella di partenza.
 - **★ Memorizza** salva frequenza, modo, banda, squelch e slot in una memoria.
 
 **Testo del CW.** In modo CW, sotto la frequenza compare una riga con il testo decodificato, la velocità in

@@ -2,6 +2,17 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Cursore di sintonia rifatto (v7.30): il cursore del browser era più corto del grafico (accanto c'era la casella della
+frequenza), quindi le sue posizioni non corrispondevano a quelle dello spettro; sul telefono si spostava solo
+trascinando il pallino e gli aggiornamenti dello spettro lo riportavano indietro. Ora è un binario disegnato da
+Spectra, con la stessa posizione e la stessa larghezza dell'area del grafico: si tocca o si trascina in qualunque
+punto, anche col dito, e nessun aggiornamento lo sposta mentre lo si usa. Mentre si trascina una linea sullo
+spettro mostra la destinazione; al rilascio si centra sul segnale vicino (baricentro della potenza nel canale,
+sul canale da 6,25 kHz esatto se ci cade vicino), e lo stesso vale per il clic sullo spettro. Le richieste di
+sintonia partono una alla volta, così l'ultima scelta è sempre quella che resta. Le zone fuori dal filtro
+d'ingresso sono tratteggiate. Corretta anche la posizione dei punti dello spettro, che erano spostati fino a mezzo
+kHz verso i bordi.
+
 Scelta del ricevitore e profili, cursore di sintonia (v7.29): in cima alle Impostazioni si sceglie il
 ricevitore: RTL-SDR generica (V2), RTL-SDR Blog V3 o Airspy Mini. Ogni modello ha il suo profilo (guadagno,
 guadagno automatico massimo, correzione PPM, bias-tee, campionamento, offset, taratura dell'S-meter): cambiando
