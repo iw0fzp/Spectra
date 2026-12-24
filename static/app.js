@@ -123,7 +123,6 @@ const HANDLERS = {
   error: m => toast(m.msg),
   info: m => toast(m.msg, true),
   call: m => addLiveCall(m),
-  tx: () => { if ($('#tTx').classList.contains('active')) loadTx(); },
   acars: m => addAcars(m),
   calib: m => onCalib(m),
   dupcheck: m => onDupcheck(m),
@@ -187,7 +186,6 @@ function onStatus(s) {
   drawSMeter(snr, s.dbm, s.s_unit, s.open);
   renderCalls(s.calls || []);
   renderCw(s);
-  renderTx(s);
   if (CFG && CFG.listen && CFG.listen.auto_squelch) {
     $('#lSqV').textContent = s.sq_auto != null ? `auto ${s.sq_auto}` : 'auto';
     if (s.sq_auto != null) $('#lSq').value = s.sq_auto;
@@ -269,23 +267,6 @@ function renderCw(s) {
   box.dataset.len = cw.total;
 }
 $('#btnCwClear').onclick = () => { cwCut = +($('#dCw').dataset.len || 0); $('#cwText').innerHTML = '<span>…</span>'; };
-/* impronta del trasmettitore in diretta */
-const fmtHz = v => (v >= 0 ? '+' : '−') + Math.abs(Math.round(v)) + ' Hz';
-function renderTx(s) {
-  const box = $('#dTx'), t = s.tx;
-  if (!t || s.mode === 'CW' || s.mode === 'AM') { box.hidden = true; return; }
-  box.hidden = false;
-  const known = t.id != null;
-  const sure = known && t.conf >= 0.3;
-  $('#txName').textContent = known ? (sure ? t.label : t.label + '?') : 'trasmettitore nuovo';
-  $('#txName').classList.toggle('weak', !sure);
-  const m = [`portante ${fmtHz(t.off)}`];
-  if (t.ctcss) m.push(`tono ${String(t.ctcss).replace('.', ',')} Hz`);
-  if (t.dev != null) m.push(`dev. ${String(t.dev).replace('.', ',')} kHz`);
-  if (known && t.n) m.push(`sentito ${t.n} volte`);
-  if (t.likely) m.push(`ID probabile ${t.likely}`);
-  $('#txMeta').textContent = m.join(' · ');
-}
 let lastCallsKey = '';
 function renderCalls(calls) {
   const key = JSON.stringify(calls.map(c => [c.slot, c.tg, c.src, c.who, c.enc, c.ignore, Math.floor(c.dur)]));
@@ -306,7 +287,7 @@ function addLiveCall(m) {
     const li = document.createElement('li');
     li.innerHTML = `<span class="t">${fmtT(c.start_ts)}</span><a class="f">${fmtF(c.freq)}</a>
       <span>${esc(MODE_LABEL[c.mode] || c.mode || '')}${c.slot ? ' ' + slotLabel(c) : ''}</span>
-      <span>${esc(callText(c))}${c.enc ? ' · CIFRATA' : ''}${c.tx_label ? `<span class="txtag">${esc(c.tx_label)}</span>` : ''}</span><span class="muted">${fmtDur(c.duration)}</span>
+      <span>${esc(callText(c))}${c.enc ? ' · CIFRATA' : ''}</span><span class="muted">${fmtDur(c.duration)}</span>
       ${c.audio ? `<audio class="mini" controls preload="none" src="/audio/${encodeURI(c.audio)}"></audio>` : ''}`;
     $('a', li).onclick = () => listenTo(c.freq / 1e6, c.mode && MODE_LABEL[c.mode] && c.mode !== 'NXDN' ? c.mode : 'AUTO');
     ul.appendChild(li);
@@ -751,8 +732,7 @@ function whoText(r) {
   const one = c => {
     const tg = c.tg ? `TG ${esc(c.tg)}${c.tg_name ? ' ' + esc(c.tg_name) : ''}` : '';
     const who = c.who || c.callsign || c.call || (c.src ? 'ID ' + c.src : '');
-    return [esc(who), tg].filter(Boolean).join(' · ') + (c.enc ? ' <span class="muted">cifrata</span>' : '')
-      + (c.tx_label ? `<span class="txtag" title="Trasmettitore riconosciuto dall'impronta">${esc(c.tx_label)}</span>` : '');
+    return [esc(who), tg].filter(Boolean).join(' · ') + (c.enc ? ' <span class="muted">cifrata</span>' : '');
   };
   const list = (r.calls && r.calls.length ? r.calls : (r.info && (r.info.tg || r.info.src || r.info.call) ? [r.info] : []))
     .map(one).filter(Boolean);
@@ -1932,47 +1912,6 @@ document.addEventListener('input', e => {
   }
 });
 
-/* ---------------- trasmettitori (impronta) ---------------- */
-let TXS = [];
-const txAgo = ts => { const d = Date.now() / 1000 - ts; return d < 90 ? "ora" : d < 5400 ? Math.round(d / 60) + " min fa" : d < 129600 ? Math.round(d / 3600) + " h fa" : Math.round(d / 86400) + " g fa"; };
-async function loadTx() {
-  const r = await api('GET', '/api/tx');
-  TXS = r.items;
-  const sel = $('#txFreq'), cur = sel.value;
-  const freqs = [...new Set(TXS.map(t => t.freq))];
-  sel.innerHTML = '<option value="">tutte</option>' + freqs.map(f => `<option value="${f}">${fmtF(f)}</option>`).join('');
-  sel.value = freqs.includes(+cur) ? cur : '';
-  $('#txInfo').textContent = !r.on ? 'Impronta disattivata nelle impostazioni (Ascolto).'
-    : `${TXS.length} trasmettitori su ${freqs.length} frequenze` + (r.drift_hz_100 ? ` · deriva della chiavetta stimata ${fmtHz(r.drift_hz_100)} ogni 100 MHz` : '');
-  renderTxTable();
-}
-function renderTxTable() {
-  const f = +$('#txFreq').value || null;
-  const tb = $('#txTable tbody');
-  const rows = TXS.filter(t => !f || t.freq === f);
-  tb.innerHTML = rows.length ? '' : '<tr><td colspan="10" class="muted">Nessun trasmettitore ancora: si impara ascoltando (servono almeno 1,5 secondi di trasmissione).</td></tr>';
-  for (const t of rows) {
-    const ids = Object.entries(t.ids || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k}${n > 1 ? ' ×' + n : ''}`).join(', ');
-    const tr = document.createElement('tr');
-    tr.innerHTML = `<td><input class="txn" maxlength="40" value="${esc(t.name)}" placeholder="TX ${t.id}"></td>
-      <td><a class="f">${fmtF(t.freq)}</a></td><td>${fmtHz(t.off)}</td>
-      <td>${t.cc != null ? 'CC ' + esc(t.cc) : t.ctcss ? String(t.ctcss).replace('.', ',') + ' Hz' : '<span class="muted">nessuno</span>'}</td>
-      <td>${t.dev != null ? String(t.dev).replace('.', ',') + ' kHz' : '-'}</td>
-      <td>${t.lvl != null ? Math.round(t.lvl) + ' dB' : '-'}</td><td>${t.n}</td><td>${txAgo(t.last)}</td>
-      <td>${esc(ids) || '-'}</td><td><button class="small">Dimentica</button></td>`;
-    const inp = $('input', tr);
-    const save = () => { if (inp.value.trim() !== t.name) api('POST', '/api/tx/rename', { id: t.id, name: inp.value }).then(() => { t.name = inp.value.trim(); }); };
-    inp.addEventListener('change', save);
-    inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
-    $('a', tr).onclick = () => listenTo(t.freq / 1e6, 'AUTO');
-    $('button', tr).onclick = async () => { if (confirm(`Dimenticare ${t.name || 'TX ' + t.id}?`)) { await api('POST', '/api/tx/delete', { id: t.id }); loadTx(); } };
-    tb.appendChild(tr);
-  }
-}
-$('#txFreq').onchange = renderTxTable;
-$('#btnTxReload').onclick = loadTx;
-$('#btnTxClear').onclick = async () => { if (confirm('Dimenticare tutti i trasmettitori imparati?')) { await api('POST', '/api/tx/delete', { all: true }); loadTx(); } };
-
 /* ---------------- schede ---------------- */
 // «Altro» raccoglie le schede usate di rado (Alias e ID, ACARS, DAB, Decoder) in una seconda riga
 let lastSub = 'tAlias';
@@ -2001,7 +1940,6 @@ $$('.tabs button[data-tab]').forEach(b => b.onclick = () => {
   if (b.dataset.tab === 'tSonde') { loadSonde(); sondeTimer = setInterval(renderSonde, 15000); }
   if (b.dataset.tab === 'tListen') { loadIq(); loadStream(); }
   if (b.dataset.tab === 'tAlias') { renderAliases(); refreshRid(); }
-  if (b.dataset.tab === 'tTx') loadTx();
 });
 
 /* ---------------- avvio ---------------- */

@@ -276,13 +276,6 @@ button.mscan.off { color: #f08a8a; border-color: #7a3333; opacity: .85; }
 .cwmeta::before { content: ""; position: absolute; left: 0; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: #3a4048; }
 .cwmeta.on::before { background: #ffd166; box-shadow: 0 0 6px #ffd166; }
 .cwtext { flex: 1; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
-.txline { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; padding: 5px 10px; border: 1px solid var(--line, #2a2f36);
-  border-radius: 6px; margin-top: 6px; font-size: 14px; }
-.txname { color: #7fd1ff; font-weight: 600; white-space: nowrap; }
-.txname.weak { color: #8a94a0; font-weight: 400; }
-.txmeta { color: #8a94a0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.txtag { color: #7fd1ff; font-size: 12px; border: 1px solid #2d5a73; border-radius: 4px; padding: 0 4px; margin-left: 4px; white-space: nowrap; }
-#txTable input.txn { width: 130px; }
 .cwtext span { color: #ffd166; font-size: 18px; letter-spacing: .08em; white-space: pre; }
 .cwclear { padding: 2px 8px; font-size: 12px; }
 

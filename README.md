@@ -1,7 +1,7 @@
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.27, creato da IW0FZP.
+tablet o telefono). Versione 7.28, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -16,10 +16,6 @@ tablet o telefono). Versione 7.27, creato da IW0FZP.
 - **CW (telegrafia)**: ricezione con aggancio automatico della nota, anche fuori centro, ascolto a 700 Hz e
   decodifica del Morse in una riga sotto la frequenza, da 4 a 60 parole al minuto con la velocità imparata da
   sola; ogni trasmissione entra nel registro con il testo e il nominativo riconosciuto.
-- **Impronta dei trasmettitori**: riconosce chi sta trasmettendo anche senza nessun identificativo, misurando
-  le caratteristiche della sua radio (scostamento della portante, tono subaudio, deviazione, livello, nel DMR
-  color code e ID). In diretta mostra quale trasmettitore sta parlando, nel registro lo annota, e nel DMR
-  propone l'ID probabile quando non si decodifica. Ai trasmettitori si può dare un nome.
 - **Altro**: ACARS, DAB/DAB+, ADS-B con mappa, satelliti radioamatoriali con correzione Doppler, APRS,
   radiosonde meteo.
 - Hotspot Wi-Fi automatico per usarlo in giro dal telefono, accesso con password facoltativo, backup sulla

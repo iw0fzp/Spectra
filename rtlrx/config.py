@@ -41,7 +41,6 @@ DEFAULT = {
         "auto_margin_db": 5.0,   # quanto sopra il rumore si apre lo squelch automatico
         "audio_gain": 1.0,
         "afc": True,             # ricentra da sola la frequenza nei modi digitali (chiavette senza TCXO)
-        "fingerprint": True,     # impronta dei trasmettitori: riconosce chi trasmette anche senza identificativo
         "afc_max_khz": 7.5,      # correzione massima
     },
     "decoder": {

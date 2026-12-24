@@ -17,7 +17,6 @@ from .adsb import AdsbRunner
 from .dab import CHANNELS as DAB_CHANNELS, DabRunner
 from .cw import MorseDecoder, callsign as cw_callsign
 from .decoder import Decoder
-from .fingerprint import TxBook, TxMeter
 
 log = logging.getLogger("rtlrx.engine")
 
@@ -162,15 +161,6 @@ class ListenChain:
         self.morse = MorseDecoder(CHAN_FS // 3) if mode == "CW" else None     # testo del CW
         self.cw_open = 0.0          # CW: ultimo istante con la nota sopra lo squelch
         self.lvl = None             # livello del canale in dBFS (S-meter)
-        # impronta del trasmettitore (una misura per ogni apertura dello squelch)
-        self.txm = None
-        self.tx_open = 0.0          # ultimo istante con squelch aperto
-        self.tx_live = None         # riconoscimento in diretta
-        self.tx_done = None         # ultimo trasmettitore riconosciuto alla chiusura (etichetta, fine)
-        self.tx_next = 1.5          # prossimo riconoscimento in diretta (secondi di misura)
-        self.tx_src = {}
-        self.tx_cc = {}
-        self.tx_dig = False
         self.tried_legacy = False   # AUTO: già fatta la seconda prova con -fa
         self.tried_ft = False       # AUTO: già fatta la prova con -ft partendo da -fa
         self.mixer = dsp.Mixer(offset, LISTEN_FS)
@@ -209,7 +199,6 @@ class Engine(threading.Thread):
         super().__init__(daemon=True, name="engine")
         self.cfg = config
         self.store = store
-        self.tx_lock = threading.Lock()     # archivio dei trasmettitori: motore e API
         self.ev = events
         self.sim = sim
         self.recorder = recorder
@@ -1282,8 +1271,6 @@ class Engine(threading.Thread):
         if self.aprs is not None and self.aprs.running:
             self.aprs.stop()
         if c is not None:
-            if c.txm is not None:
-                self._fp_step(c, None, None, False, False, c.tx_open + 2.0)
             self._process_calls(time.time())
             if c.fm_call:
                 self._finish_call(c.fm_call, c.freq, fm=True)
@@ -1357,11 +1344,9 @@ class Engine(threading.Thread):
                "tg": call.get("tg"), "src": call.get("src"),
                "callsign": ident["callsign"] or (cw_callsign(call["cw_text"]) if call.get("cw_text") else None),
                "who": call.get("cw_text") or ident["who"], "tg_name": ident["tg_name"], "enc": int(bool(call.get("enc"))),
-               "audio": audio, "tx": self._fp_label(call)}
+               "audio": audio}
         row["id"] = self.store.add_call(row)
         row["duration"] = round(dur, 1)
-        if row["tx"]:
-            row["tx_label"] = self.tx_labels().get(row["tx"], f"TX {row['tx']}")
         self.ev.emit(dict(row, t="call"))
 
     def _listen_session(self, call, freq, mode):
@@ -1400,131 +1385,6 @@ class Engine(threading.Thread):
                         "enc": bool(call.get("enc")), "ignore": ident["ignore"],
                         "dur": round(now - call["start"], 1), "cc": call.get("cc"), "ran": call.get("ran")})
         return sorted(out, key=lambda x: x["slot"] or "")
-
-    # --- impronta dei trasmettitori -------------------------------------------
-    @property
-    def txbook(self):
-        if getattr(self, "_txbook", None) is None:
-            st = None
-            path = getattr(self, "tx_path", None)
-            if path and os.path.exists(path):
-                try:
-                    with open(path) as f:
-                        st = json.load(f)
-                except (OSError, ValueError):
-                    log.warning("archivio dei trasmettitori illeggibile: riparto da zero")
-            self._txbook = TxBook(st)
-            self._tx_saved = time.time()
-        return self._txbook
-
-    def tx_save(self, force=False):
-        path = getattr(self, "tx_path", None)
-        if not path or getattr(self, "_txbook", None) is None:
-            return
-        if not force and time.time() - self._tx_saved < 60.0:       # meno scritture sulla scheda
-            self._tx_dirty = True
-            return
-        try:
-            tmp = path + ".tmp"
-            with open(tmp, "w") as f:
-                json.dump(self._txbook.state(), f)
-            os.replace(tmp, path)
-            self._tx_saved = time.time()
-            self._tx_dirty = False
-        except OSError:
-            log.exception("archivio dei trasmettitori non salvato")
-
-    def tx_state(self):
-        with self.tx_lock:
-            return json.loads(json.dumps(self.txbook.state()))
-
-    def tx_restore(self, st):
-        if not isinstance(st.get("tx"), list):
-            raise ValueError("elenco dei trasmettitori non valido")
-        with self.tx_lock:
-            self._txbook = TxBook(st)
-        self.tx_save(force=True)
-
-    def _fp_on(self, c):
-        if not bool(self.cfg.section("listen").get("fingerprint", True)):
-            return False
-        return not getattr(c, "sat", False) and c.mode not in ("AM", "CW", "WFM")
-
-    def _fp_measure(self, c, final=False):
-        r = c.txm.result()
-        if r is None:
-            return None
-        if c.tx_dig:
-            for k in ("ctcss", "ctcss_sure", "dev_khz"):
-                r.pop(k, None)
-            if c.tx_cc:
-                r["cc"] = max(c.tx_cc, key=c.tx_cc.get)
-        if c.tx_src:
-            r["src"] = max(c.tx_src, key=c.tx_src.get)
-        return r
-
-    def _fp_step(self, c, d, y, is_open, digital, now):
-        """Misura il trasmettitore mentre lo squelch è aperto; lo riconosce in diretta e lo impara alla chiusura."""
-        if not self._fp_on(c):
-            return
-        if is_open:
-            if c.txm is None:
-                c.txm = TxMeter(analog=True)
-                c.tx_live, c.tx_next, c.tx_src, c.tx_cc, c.tx_dig = None, 1.5, {}, {}, False
-            c.tx_open = now
-            if digital or c.mode in DIGITAL:
-                c.tx_dig = True
-                c.txm.analog = False
-                for call in self.decoder.active_calls():
-                    for key, dst in (("src", c.tx_src), ("cc", c.tx_cc)):
-                        v = call.get(key)
-                        if v not in (None, ""):
-                            dst[str(v)] = dst.get(str(v), 0) + 1
-            # livello all'ingresso della chiavetta: non cambia quando il guadagno automatico si sposta
-            lvl = c.lvl - self._gain_db if c.lvl is not None and getattr(self, "_gain_db", None) is not None else None
-            afc = self._afc_on(c)
-            if afc and c.afc_n < 10:
-                return          # l'AFC si sta ancora agganciando: lo scostamento non è ancora affidabile
-            c.txm.feed(d, lvl, c.afc if afc else 0.0, y)
-            if c.txm.seconds >= c.tx_next:
-                c.tx_next = c.tx_next * 2           # 1,5 s, 3 s, 6 s, 12 s: la misura migliora col tempo
-                r = self._fp_measure(c)
-                if r is not None:
-                    t, _dist, conf = self.txbook.guess(c.freq, r)
-                    c.tx_live = self._fp_info(t, r, conf)
-        elif c.txm is not None and now - c.tx_open > 1.5:
-            r = self._fp_measure(c, final=True)
-            c.txm = None
-            c.tx_live = None
-            if r is None:
-                return
-            with self.tx_lock:
-                t, dist = self.txbook.learn(c.freq, r, now)
-            c.tx_done = (self.txbook.label(t), now, t["id"])
-            self.tx_save()
-            self.ev.emit({"t": "tx", "freq": c.freq, "tx": self._fp_info(t, r, 1.0, new=dist is None)})
-
-    def _fp_info(self, t, r, conf, new=False):
-        out = {"off": r.get("off_hz"), "ctcss": r.get("ctcss"), "dev": r.get("dev_khz"), "conf": conf}
-        if t is not None:
-            out.update(id=t["id"], label=self.txbook.label(t), n=t["n"], new=new,
-                       likely=self.txbook.likely_id(t) if not r.get("src") else None)
-        return out
-
-    def _fp_label(self, call):
-        """Numero del trasmettitore da scrivere nel registro accanto a una chiamata (il nome si legge dopo,
-        così rinominarlo vale anche per le righe vecchie)."""
-        c = self.chain
-        if c is None:
-            return None
-        if c.tx_live and c.tx_live.get("id") and c.tx_live.get("conf", 0) >= 0.3:
-            return str(c.tx_live["id"])
-        if c.tx_done and c.tx_done[1] >= call["start"] - 0.5:
-            return str(c.tx_done[2])
-        return None
-
-    def tx_labels(self):
-        return {str(t["id"]): self.txbook.label(t) for t in self.txbook.tx}
 
     def _afc_on(self, c):
         if getattr(c, "sat", False):
@@ -1682,7 +1542,6 @@ class Engine(threading.Thread):
             c.fm_call["last"] = now
             if self.recorder is not None:
                 self.recorder.write(c.fm_call["uid"], 16000, pcm)
-        self._fp_step(c, d, y, is_open, digital, now)
         if c.fm_call and c.morse is not None:
             txt = c.morse.since(c.fm_call.get("cw_mark", 0))
             if txt:
@@ -2245,8 +2104,6 @@ class Engine(threading.Thread):
                      paused=bool(self.hold.get("paused")), confirming=bool(self.hold.get("pending")))
         if self.decoder.running:
             s["decoder"] = self.decoder.snapshot()
-        if self.chain is not None and self.chain.tx_live:
-            s["tx"] = self.chain.tx_live
         if self.chain is not None:
             s["eff_mode"] = self.chain.eff_mode
             if self.chain.morse is not None:

@@ -13,8 +13,6 @@ Per l'installazione rapida e i crediti vedi il [README](README.md); per le novit
 - Scanner a banchi con conferma dei segnali digitali, memorie prioritarie ed esclusioni.
 - Registro di tutte le trasmissioni, con talkgroup, ID, nominativi e testo del CW.
 - ACARS, DAB e DAB+, ADS-B, satelliti radioamatoriali con correzione Doppler, APRS e radiosonde.
-- Impronta dei trasmettitori: riconosce chi sta trasmettendo dalle caratteristiche della sua radio, anche
-  senza nessun identificativo, e nel DMR propone l'ID probabile quando non si decodifica (capitolo 17).
 - Strumenti per la qualità della ricezione: avviso di saturazione, ricerca del guadagno giusto, verifica dei
   segnali doppi, calibrazione PPM.
 
@@ -36,14 +34,13 @@ Per l'installazione rapida e i crediti vedi il [README](README.md); per le novit
 14. [Altro: APRS](#14-aprs)
 15. [Altro: Radiosonde](#15-radiosonde)
 16. [Altro: Decoder](#16-decoder)
-17. [Altro: Trasmettitori (impronta)](#17-trasmettitori-impronta)
-18. [Impostazioni](#18-impostazioni)
-19. [Usare Spectra in giro: l'hotspot](#19-usare-spectra-in-giro-lhotspot)
-20. [Chiavetta dati e backup](#20-chiavetta-dati-e-backup)
-21. [Aggiornare Spectra](#21-aggiornare-spectra)
-22. [Messa a punto](#22-messa-a-punto)
-23. [Problemi frequenti](#23-problemi-frequenti)
-24. [Comandi utili da SSH](#24-comandi-utili-da-ssh)
+17. [Impostazioni](#17-impostazioni)
+18. [Usare Spectra in giro: l'hotspot](#18-usare-spectra-in-giro-lhotspot)
+19. [Chiavetta dati e backup](#19-chiavetta-dati-e-backup)
+20. [Aggiornare Spectra](#20-aggiornare-spectra)
+21. [Messa a punto](#21-messa-a-punto)
+22. [Problemi frequenti](#22-problemi-frequenti)
+23. [Comandi utili da SSH](#23-comandi-utili-da-ssh)
 
 ---
 
@@ -78,7 +75,7 @@ L'uso dei banchi, delle registrazioni e dei dati raccolti è responsabilità di 
    cd ~/spectra && sudo ./install.sh
    ```
 5. Durante l'installazione ti viene chiesta la password della rete Wi-Fi «Spectra» (l'hotspot per usarlo in
-   giro, vedi capitolo 19). Se premi Invio ne viene creata una casuale, mostrata alla fine: annotala.
+   giro, vedi capitolo 18). Se premi Invio ne viene creata una casuale, mostrata alla fine: annotala.
 
 La prima installazione compila i decoder (dsd-fme, digiham, acarsdec, welle-cli, readsb, radiosonde_auto_rx):
 sul Pi 4 da 1 GB serve circa un'ora e mezza. Si può saltare ciò che non interessa:
@@ -104,7 +101,7 @@ scollegala e ricollegala (o riavvia) per liberarla dal driver della TV digitale.
 2. Premi **🔇 Audio spento** in alto: i browser fanno partire l'audio solo dopo un tocco.
 3. Vai in **Ascolto**, scrivi una frequenza (per esempio un ripetitore 2 m della tua zona), scegli il modo e
    premi **▶ Ascolta**.
-4. Se usi una chiavetta senza TCXO, regola la **Correzione PPM** (capitolo 22).
+4. Se usi una chiavetta senza TCXO, regola la **Correzione PPM** (capitolo 21).
 5. Consigliato: imposta una password in Impostazioni → **Accesso con password**, altrimenti chiunque sia sulla
    tua rete può comandare Spectra.
 
@@ -246,7 +243,6 @@ in scansione.
 Tutti i segnali ricevuti: soste dello scanner, scansione delle memorie e ascolto manuale.
 
 - **Cerca**: per talkgroup, ID, nominativo o nome.
-- Accanto alle chiamate compare il trasmettitore riconosciuto dall'impronta (capitolo 17).
 - **Banco** e **Periodo** per filtrare.
 - **Raggruppa per frequenza**: una riga per frequenza con numero di passaggi, primo e ultimo, durata
   dell'ultimo e totale, SNR massimo e chi è stato sentito. L'etichetta «di nuovo» (o «nuovo») resta 10 minuti
@@ -350,57 +346,12 @@ L'uscita in diretta del decoder digitale in uso (dsd-fme o digiham): sincronismi
 **Pausa** la blocca per leggerla, **Pulisci** la svuota. È la prima cosa da guardare quando un segnale digitale
 non viene decodificato.
 
-## 17. Trasmettitori (impronta)
-
-Spectra riconosce **chi sta trasmettendo** anche quando la trasmissione non porta nessun identificativo, come
-succede sempre in FM. Ogni radio ha caratteristiche proprie che si possono misurare:
-
-- lo **scostamento della portante**: nessun oscillatore è esatto, e ogni radio trasmette qualche decina o
-  centinaio di Hz sopra o sotto la frequenza nominale, sempre più o meno allo stesso modo;
-- il **tono subaudio CTCSS** (o la sua assenza);
-- la **deviazione**, cioè quanto è «forte» la modulazione (dipende dalla radio e dal microfono);
-- il **livello** con cui arriva, che dipende da dove si trova la stazione;
-- nel DMR anche il **color code** e, quando si decodifica, l'**ID** di chi trasmette.
-
-Spectra misura tutto questo a ogni trasmissione, mentre ascolta (in FM e nei modi digitali, non in AM e CW), e
-raggruppa le trasmissioni di ogni frequenza per trasmettitore.
-
-**In diretta.** Dopo un secondo e mezzo di trasmissione, sotto la frequenza compare una riga con il trasmettitore
-riconosciuto («TX 2», o il nome che gli hai dato), lo scostamento della portante, il tono e la deviazione; la
-misura si affina mentre la trasmissione continua. Un punto interrogativo indica un riconoscimento incerto;
-«trasmettitore nuovo» una radio mai sentita prima, che viene aggiunta alla fine della trasmissione.
-
-**Nel registro.** Accanto alle chiamate compare l'etichetta del trasmettitore, anche nell'esportazione CSV.
-
-**ID probabile (DMR).** Quando l'ID di chi trasmette si decodifica, Spectra lo associa all'impronta. Se in una
-trasmissione successiva l'ID non si decodifica (segnale debole, trama persa), la riga in diretta propone l'ID
-probabile riconoscendo la radio dall'impronta.
-
-**La scheda Altro → Trasmettitori** elenca i trasmettitori imparati, per frequenza: scostamento della portante,
-tono o color code, deviazione, livello, quante volte e quando è stato sentito, ID associati. Nel campo del nome
-puoi chiamarlo come vuoi: il nome compare in diretta e nel registro, anche nelle righe già registrate.
-**Dimentica** toglie un trasmettitore, **Dimentica tutti** riparte da zero. I trasmettitori imparati, con i nomi,
-fanno parte del backup insieme al registro.
-
-**Cose da sapere.**
-
-- Su un **ripetitore** tutte le stazioni escono con la stessa portante, quella del ripetitore: lì l'impronta
-  riconosce il ripetitore, utile quando più ripetitori condividono la stessa frequenza. Le singole stazioni si
-  distinguono ascoltando in diretta (simplex) o sulla frequenza d'ingresso del ripetitore.
-- Due radio dello stesso modello con lo stesso tono e scostamenti molto vicini (meno di 20-30 Hz) possono
-  essere scambiate; più trasmissioni si sentono, più la distinzione migliora.
-- Con una chiavetta senza oscillatore compensato (TCXO) tutte le frequenze si spostano un poco mentre si scalda:
-  Spectra stima questa deriva comune dai trasmettitori che riconosce con sicurezza e la corregge da sola (la
-  stima è indicata in cima alla scheda). Con una chiavetta con TCXO le misure sono più stabili.
-- Serve almeno un secondo e mezzo di trasmissione; nel DMR la misura è più precisa con trasmissioni lunghe.
-- Si disattiva da Impostazioni, nella parte dell'ascolto: «Impronta dei trasmettitori».
-
-## 18. Impostazioni
+## 17. Impostazioni
 
 **Impostazioni principali**
 
 - **Guadagno**: «auto» (consigliato) oppure un valore fisso in dB. Con «auto» il guadagno lo regola Spectra,
-  sintonia per sintonia: il più alto che non porta la chiavetta a fondo scala (capitolo 22). **Guadagno automatico
+  sintonia per sintonia: il più alto che non porta la chiavetta a fondo scala (capitolo 21). **Guadagno automatico
   massimo** ne fissa il tetto (40,2 dB di base). Con un guadagno fisso, **Trova il guadagno giusto** prova i
   guadagni dal più alto in giù sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti,
   e propone il più alto senza saturazione; **Applica** lo imposta.
@@ -409,7 +360,7 @@ fanno parte del backup insieme al registro.
 - **Squelch automatico**.
 - **Registra ogni chiamata (WAV)**: salva l'audio delle chiamate, riascoltabile dal Registro.
 
-**Rete Wi-Fi e hotspot**: nome e password della rete «Spectra» (capitolo 19).
+**Rete Wi-Fi e hotspot**: nome e password della rete «Spectra» (capitolo 18).
 
 ### Connessione sicura (https)
 
@@ -421,13 +372,13 @@ Android), poi apri Spectra con l'indirizzo https. L'indirizzo http continua a fu
 vale 90 giorni. Dopo 5 tentativi sbagliati l'accesso si blocca per un minuto. Password dimenticata: da SSH
 `sudo rm ~/spectra/data/accesso.json && sudo systemctl restart spectra`.
 
-**Backup e ripristino**: capitolo 20.
+**Backup e ripristino**: capitolo 19.
 
 **Archivio dati e pulizia del registro**: dove sono salvati i dati (chiavetta o SD) e per quanti giorni
 conservare il registro; la pulizia avviene da sola una volta al giorno, oppure con **Pulisci ora**. Memorie,
 banchi e alias non vengono toccati.
 
-**Aggiorna Spectra**: capitolo 21.
+**Aggiorna Spectra**: capitolo 20.
 
 **Raspberry**: stato (temperatura, memoria, tempo di accensione), **Riavvia Spectra**, **Aggiorna il sistema**
 (aggiornamenti di Raspberry Pi OS, intanto Spectra continua a funzionare), **Riavvia Raspberry**,
@@ -446,7 +397,7 @@ temperatura** elenca gli avvisi: tensione insufficiente, temperatura sopra 75 °
 - **Decoder dsd-fme**: eseguibile, opzioni per ogni modo, polarità DMR invertita, uscita audio DMR.
 - **Registrazione audio**: anche le trasmissioni FM, durata minima, spazio massimo.
 
-## 19. Usare Spectra in giro: l'hotspot
+## 18. Usare Spectra in giro: l'hotspot
 
 All'accensione il Raspberry cerca per 40 secondi il Wi-Fi di casa. Se non lo trova accende una rete Wi-Fi
 chiamata **Spectra**. Collega il telefono a quella rete (password scelta durante l'installazione): Spectra si
@@ -456,7 +407,7 @@ quando sei in casa. Nome e password si cambiano da Impostazioni → Rete Wi-Fi e
 Sull'hotspot il telefono di solito resta senza Internet: le mappe di ADS-B (OpenStreetMap) non si caricano,
 tutto il resto funziona.
 
-## 20. Chiavetta dati e backup
+## 19. Chiavetta dati e backup
 
 **Chiavetta dati.** Registro, chiamate, audio, messaggi ACARS, database RadioID, registrazioni IQ e backup vanno
 su una chiavetta USB con etichetta **SPECTRA**, per non consumare la microSD. Per prepararla (viene cancellata):
@@ -478,7 +429,7 @@ salva sulla SD e mostra SENZA CHIAVETTA DATI; inserendola o togliendola si riavv
 
 La password di accesso e i certificati non fanno parte dei backup.
 
-## 21. Aggiornare Spectra
+## 20. Aggiornare Spectra
 
 Impostazioni → **Aggiorna Spectra**:
 
@@ -495,7 +446,7 @@ dice: in quel caso, dopo l'aggiornamento, collegati via SSH e lancia `cd ~/spect
 
 Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl restart spectra`.
 
-## 22. Messa a punto
+## 21. Messa a punto
 
 - **Saturazione.** Con un trasmettitore forte vicino (per esempio un ripetitore a pochi metri) la chiavetta
   satura: il suo convertitore è a 8 bit e, oltre il fondo scala, crea copie false della trasmissione su altre
@@ -518,7 +469,7 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 - **NXDN48 e dPMR** usano canali da 6,25 kHz: crea il banco con passo e banda 6,25.
 - **DMR**: se dsd-fme fatica, prova digiham (Impostazioni → Avanzate → Decoder DMR) e confronta.
 
-## 23. Problemi frequenti
+## 22. Problemi frequenti
 
 | Problema | Cosa fare |
 |---|---|
@@ -533,7 +484,7 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 | Password dimenticata | Da SSH: `sudo rm ~/spectra/data/accesso.json && sudo systemctl restart spectra` |
 | Spectra non si apre | Prova http://spectra.local:8080 o l'indirizzo IP; da SSH `sudo systemctl status spectra`. |
 
-## 24. Comandi utili da SSH
+## 23. Comandi utili da SSH
 
 ```bash
 ssh spectra@spectra.local                 # collegarsi al Raspberry
