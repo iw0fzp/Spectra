@@ -2,6 +2,12 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Aggancio del cursore corretto (v7.31): al rilascio l'aggancio cercava il segnale più forte in una finestra larga
+due canali, quindi lasciando il cursore su un segnale debole con un vicino più forte a un canale di distanza il
+cursore saltava sul vicino. Ora cerca solo dentro il canale dove lo si lascia, sceglie il segnale più vicino e non
+il più forte, ed esclude dal calcolo del centro le fasce di un vicino più forte. Senza un segnale chiaro il
+cursore resta dove lo si è lasciato.
+
 Cursore di sintonia rifatto (v7.30): il cursore del browser era più corto del grafico (accanto c'era la casella della
 frequenza), quindi le sue posizioni non corrispondevano a quelle dello spettro; sul telefono si spostava solo
 trascinando il pallino e gli aggiornamenti dello spettro lo riportavano indietro. Ora è un binario disegnato da

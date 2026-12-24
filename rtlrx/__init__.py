@@ -1,3 +1,3 @@
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.30"
+__version__ = "7.31"
 __author__ = "IW0FZP"

@@ -481,20 +481,30 @@ function fineTune(f, now) {
   if (now || Date.now() - tuneLast > 120) { clearTimeout(tuneTimer); tuneTimer = null; tunePump(); }
   else if (!tuneTimer) tuneTimer = setTimeout(() => { tuneTimer = null; tunePump(); }, 120);
 }
-// aggancio al segnale: baricentro della potenza sopra il fondo dentro un canale intorno al punto scelto;
-// se cade a meno di 1,5 kHz da un canale da 6,25 kHz si prende il canale esatto
+// aggancio al segnale sotto il cursore: si cerca solo dentro il canale dove lo si lascia (±metà banda) e, se ci
+// sono più picchi, si prende il più vicino, non il più forte (un vicino forte a un canale di distanza non deve
+// «tirare» il cursore). Il centro è il baricentro della potenza intorno al picco, senza le fasce di un vicino più
+// forte; se cade a meno di 1,5 kHz da un canale da 6,25 kHz si prende il canale esatto. Senza un segnale chiaro
+// (10 dB sopra il fondo) il cursore resta dove lo si è lasciato.
 function tuneSnap(f) {
   const m = lastSpec; if (!m || !m.db) return f;
   const n = m.db.length, bw = m.bw || 12500, lo = m.center - m.span / 2;
-  const i0 = Math.max(0, Math.floor((f - bw - lo) / m.span * n)), i1 = Math.min(n - 1, Math.ceil((f + bw - lo) / m.span * n));
-  let pk = -1e9, ipk = -1;
-  for (let i = i0; i <= i1; i++) if (m.db[i] > pk) { pk = m.db[i]; ipk = i; }
-  if (ipk < 0 || pk < m.floor + 10) return f;                     // niente di chiaro vicino: resta dov'è
-  const half = Math.max(2, Math.round(bw / 2 / m.span * n));
+  const fi = i => lo + (i + 0.5) / n * m.span, idx = fr => (fr - lo) / m.span * n - 0.5;
+  const i0 = Math.max(1, Math.ceil(idx(f - bw / 2))), i1 = Math.min(n - 2, Math.floor(idx(f + bw / 2)));
+  let best = -1;
+  for (let i = i0; i <= i1; i++) {
+    const v = m.db[i];
+    if (v < m.floor + 10 || v < m.db[i - 1] || v < m.db[i + 1]) continue;       // massimo locale e chiaro
+    if (best < 0 || Math.abs(fi(i) - f) < Math.abs(fi(best) - f)) best = i;
+  }
+  if (best < 0) return f;
+  const pk = m.db[best], half = Math.max(1, Math.round(bw / 2 / m.span * n));
   let sw = 0, sf = 0;
-  for (let i = Math.max(0, ipk - half); i <= Math.min(n - 1, ipk + half); i++) {
-    const v = m.db[i] - (m.floor + 6); if (v <= 0) continue;
-    const w = Math.pow(10, v / 10); sw += w; sf += w * (lo + (i + 0.5) / n * m.span);
+  for (let i = Math.max(0, best - half); i <= Math.min(n - 1, best + half); i++) {
+    const v = m.db[i];
+    if (v > pk + 3) continue;                       // fascia di un vicino più forte
+    const e = v - (m.floor + 6); if (e <= 0) continue;
+    const w = Math.pow(10, e / 10); sw += w; sf += w * fi(i);
   }
   if (!sw) return f;
   const c = sf / sw, grid = Math.round(c / 6250) * 6250;

@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.30, creato da IW0FZP.
+tablet o telefono). Versione 7.31, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -694,8 +694,9 @@ chiavetta: mentre sono attivi, ascolto e scansione si fermano e ripartono quando
 - **Cursore di sintonia**: sotto lo spettro, sopra la riga «In ascolto · … MHz · fondo · picco», c'è un binario
   lungo esattamente quanto il grafico: ogni punto del binario è la frequenza che sta sopra nello spettro. Tocca o
   trascina in qualunque punto (anche col dito sul telefono); mentre trascini una linea verde sullo spettro mostra
-  dove stai andando e l'ascolto segue. Al rilascio il cursore si centra da solo sul segnale vicino (sul canale da
-  6,25 kHz esatto, se il segnale ci sta sopra); in una zona senza segnali resta dove l'hai lasciato. Il ricevitore
+  dove stai andando e l'ascolto segue. Al rilascio il cursore si centra da solo sul segnale che sta nel canale sotto il cursore (sul
+  canale da 6,25 kHz esatto, se il segnale ci sta sopra); un vicino più forte a un canale di distanza non lo
+  sposta. In una zona senza segnali, o se la stazione ha appena smesso di trasmettere, resta dove l'hai lasciato. Il ricevitore
   resta fermo: cambia solo la sintonia digitale, quindi l'audio non si interrompe. Le zone tratteggiate ai lati
   sono fuori dal filtro d'ingresso (oltre 100 kHz dal centro) e non si raggiungono. Con la tastiera: frecce ← →
   passi di 1,25 kHz, Pagina su/giù 12,5 kHz. Con le RTL-SDR, se il canale finirebbe sul centro esatto della banda
@@ -1082,6 +1083,12 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Aggancio del cursore corretto (v7.31): al rilascio l'aggancio cercava il segnale più forte in una finestra larga
+due canali, quindi lasciando il cursore su un segnale debole con un vicino più forte a un canale di distanza il
+cursore saltava sul vicino. Ora cerca solo dentro il canale dove lo si lascia, sceglie il segnale più vicino e non
+il più forte, ed esclude dal calcolo del centro le fasce di un vicino più forte. Senza un segnale chiaro il
+cursore resta dove lo si è lasciato.
 
 Cursore di sintonia rifatto (v7.30): il cursore del browser era più corto del grafico (accanto c'era la casella della
 frequenza), quindi le sue posizioni non corrispondevano a quelle dello spettro; sul telefono si spostava solo
@@ -2424,7 +2431,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.30"
+__version__ = "7.31"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -12211,7 +12218,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.30</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.31</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -13728,20 +13735,30 @@ function fineTune(f, now) {
   if (now || Date.now() - tuneLast > 120) { clearTimeout(tuneTimer); tuneTimer = null; tunePump(); }
   else if (!tuneTimer) tuneTimer = setTimeout(() => { tuneTimer = null; tunePump(); }, 120);
 }
-// aggancio al segnale: baricentro della potenza sopra il fondo dentro un canale intorno al punto scelto;
-// se cade a meno di 1,5 kHz da un canale da 6,25 kHz si prende il canale esatto
+// aggancio al segnale sotto il cursore: si cerca solo dentro il canale dove lo si lascia (±metà banda) e, se ci
+// sono più picchi, si prende il più vicino, non il più forte (un vicino forte a un canale di distanza non deve
+// «tirare» il cursore). Il centro è il baricentro della potenza intorno al picco, senza le fasce di un vicino più
+// forte; se cade a meno di 1,5 kHz da un canale da 6,25 kHz si prende il canale esatto. Senza un segnale chiaro
+// (10 dB sopra il fondo) il cursore resta dove lo si è lasciato.
 function tuneSnap(f) {
   const m = lastSpec; if (!m || !m.db) return f;
   const n = m.db.length, bw = m.bw || 12500, lo = m.center - m.span / 2;
-  const i0 = Math.max(0, Math.floor((f - bw - lo) / m.span * n)), i1 = Math.min(n - 1, Math.ceil((f + bw - lo) / m.span * n));
-  let pk = -1e9, ipk = -1;
-  for (let i = i0; i <= i1; i++) if (m.db[i] > pk) { pk = m.db[i]; ipk = i; }
-  if (ipk < 0 || pk < m.floor + 10) return f;                     // niente di chiaro vicino: resta dov'è
-  const half = Math.max(2, Math.round(bw / 2 / m.span * n));
+  const fi = i => lo + (i + 0.5) / n * m.span, idx = fr => (fr - lo) / m.span * n - 0.5;
+  const i0 = Math.max(1, Math.ceil(idx(f - bw / 2))), i1 = Math.min(n - 2, Math.floor(idx(f + bw / 2)));
+  let best = -1;
+  for (let i = i0; i <= i1; i++) {
+    const v = m.db[i];
+    if (v < m.floor + 10 || v < m.db[i - 1] || v < m.db[i + 1]) continue;       // massimo locale e chiaro
+    if (best < 0 || Math.abs(fi(i) - f) < Math.abs(fi(best) - f)) best = i;
+  }
+  if (best < 0) return f;
+  const pk = m.db[best], half = Math.max(1, Math.round(bw / 2 / m.span * n));
   let sw = 0, sf = 0;
-  for (let i = Math.max(0, ipk - half); i <= Math.min(n - 1, ipk + half); i++) {
-    const v = m.db[i] - (m.floor + 6); if (v <= 0) continue;
-    const w = Math.pow(10, v / 10); sw += w; sf += w * (lo + (i + 0.5) / n * m.span);
+  for (let i = Math.max(0, best - half); i <= Math.min(n - 1, best + half); i++) {
+    const v = m.db[i];
+    if (v > pk + 3) continue;                       // fascia di un vicino più forte
+    const e = v - (m.floor + 6); if (e <= 0) continue;
+    const w = Math.pow(10, e / 10); sw += w; sf += w * fi(i);
   }
   if (!sw) return f;
   const c = sf / sw, grid = Math.round(c / 6250) * 6250;

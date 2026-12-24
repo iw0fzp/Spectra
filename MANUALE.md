@@ -164,8 +164,9 @@ chiavetta: mentre sono attivi, ascolto e scansione si fermano e ripartono quando
 - **Cursore di sintonia**: sotto lo spettro, sopra la riga «In ascolto · … MHz · fondo · picco», c'è un binario
   lungo esattamente quanto il grafico: ogni punto del binario è la frequenza che sta sopra nello spettro. Tocca o
   trascina in qualunque punto (anche col dito sul telefono); mentre trascini una linea verde sullo spettro mostra
-  dove stai andando e l'ascolto segue. Al rilascio il cursore si centra da solo sul segnale vicino (sul canale da
-  6,25 kHz esatto, se il segnale ci sta sopra); in una zona senza segnali resta dove l'hai lasciato. Il ricevitore
+  dove stai andando e l'ascolto segue. Al rilascio il cursore si centra da solo sul segnale che sta nel canale sotto il cursore (sul
+  canale da 6,25 kHz esatto, se il segnale ci sta sopra); un vicino più forte a un canale di distanza non lo
+  sposta. In una zona senza segnali, o se la stazione ha appena smesso di trasmettere, resta dove l'hai lasciato. Il ricevitore
   resta fermo: cambia solo la sintonia digitale, quindi l'audio non si interrompe. Le zone tratteggiate ai lati
   sono fuori dal filtro d'ingresso (oltre 100 kHz dal centro) e non si raggiungono. Con la tastiera: frecce ← →
   passi di 1,25 kHz, Pagina su/giù 12,5 kHz. Con le RTL-SDR, se il canale finirebbe sul centro esatto della banda
