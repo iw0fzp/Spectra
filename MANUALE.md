@@ -177,7 +177,7 @@ l'indirizzo contiene una chiave che cambia quando cambi la password.
 
 **Verifica segnale doppio.** Se una trasmissione si sente anche su un'altra frequenza, scrivi la frequenza
 principale e quella della copia e premi **Verifica** mentre la principale trasmette. Spectra misura il segnale grezzo
-della chiavetta a tre sintonie diverse, nella configurazione dell'ascolto e, con il guadagno fisso, a due guadagni,
+della chiavetta a tre sintonie diverse, nella configurazione dell'ascolto e a due guadagni,
 e dice quale delle cause è:
 - **difetto della chiavetta legato alla sintonia** (immagine o ripiegamento): la copia cambia o sparisce spostando
   la sintonia;
@@ -350,9 +350,11 @@ non viene decodificato.
 
 **Impostazioni principali**
 
-- **Guadagno**: in dB o «auto». Per lo scanner è meglio un valore fisso (vedi capitolo 21). **Trova il guadagno
-  giusto** prova i guadagni dal più alto in giù sulla frequenza d'ascolto e sulle finestre della scansione con i
-  segnali più forti, e propone il più alto senza saturazione; **Applica** lo imposta.
+- **Guadagno**: «auto» (consigliato) oppure un valore fisso in dB. Con «auto» il guadagno lo regola Spectra,
+  sintonia per sintonia: il più alto che non porta la chiavetta a fondo scala (capitolo 21). **Guadagno automatico
+  massimo** ne fissa il tetto (40,2 dB di base). Con un guadagno fisso, **Trova il guadagno giusto** prova i
+  guadagni dal più alto in giù sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti,
+  e propone il più alto senza saturazione; **Applica** lo imposta.
 - **Correzione PPM**: errore di frequenza della chiavetta.
 - **Soglia SNR** dello scanner e **Squelch** dell'ascolto.
 - **Squelch automatico**.
@@ -448,13 +450,16 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 
 - **Saturazione.** Con un trasmettitore forte vicino (per esempio un ripetitore a pochi metri) la chiavetta
   satura: il suo convertitore è a 8 bit e, oltre il fondo scala, crea copie false della trasmissione su altre
-  frequenze (intermodulazione). Spectra lo segnala sotto la frequenza con «⚠ Chiavetta saturata» e la percentuale
-  di campioni a fondo scala; il pulsante accanto avvia la ricerca del guadagno giusto. Se anche il guadagno più
-  basso non basta serve un attenuatore da 10-20 dB sull'antenna. Per capire se una copia è falsa c'è la Verifica
+  frequenze (intermodulazione) e i segnali digitali non si decodificano più. Con il guadagno su «auto» Spectra
+  abbassa il guadagno solo nelle sintonie dove arriva il segnale forte e scarta le letture saturate; con un
+  guadagno fisso segnala sotto la frequenza «⚠ Chiavetta saturata» con la percentuale di campioni a fondo scala e
+  il pulsante per la ricerca del guadagno giusto. Se la chiavetta satura anche al guadagno più basso serve un
+  attenuatore da 10-20 dB sull'antenna. Per capire se una copia è falsa c'è la Verifica
   segnale doppio (capitolo 5).
-- **Guadagno.** Per lo scanner è meglio un valore fisso, per esempio 30-40 dB, invece di «auto»: evita che
-  segnali forti vicini (radio FM, cercapersone) assordino la chiavetta. Con antenne esterne in zone affollate
-  scendi a 20-28 dB.
+- **Guadagno.** Lascia «auto»: ogni finestra della scansione e ogni frequenza d'ascolto ha il suo guadagno, che
+  scende subito alla prima saturazione e risale piano quando il segnale lascia margine. In testata, accanto allo
+  stato, si vede quello in uso. Se ricevi disturbi da stazioni forti fuori dalla banda che ascolti (radio FM, TV),
+  che la chiavetta non vede come saturazione, abbassa il **Guadagno automatico massimo** (per esempio a 30 dB).
 - **Correzione PPM.** Con le RTL-SDR Blog V3/V4 lascia 0. Con una chiavetta senza TCXO, se le stazioni
   compaiono spostate di qualche kHz, prova valori tra -60 e +60 finché il segnale non cade al centro del
   canale. Nei modi digitali l'AFC corregge da solo i piccoli scostamenti.
@@ -469,12 +474,12 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 | Problema | Cosa fare |
 |---|---|
 | «usb_claim_interface error -6» o chiavetta occupata | È attivo il driver della TV digitale o un altro programma usa la chiavetta (rtl_tcp, OpenWebRX). Scollega e ricollega la chiavetta, o riavvia. |
-| La stessa trasmissione si sente su più frequenze | Quasi sempre la chiavetta è saturata da un trasmettitore vicino: guarda l'avviso «Chiavetta saturata», usa Trova il guadagno giusto e la Verifica segnale doppio. |
+| La stessa trasmissione si sente su più frequenze | Quasi sempre la chiavetta è saturata da un trasmettitore vicino: metti il guadagno su «auto» (o usa Trova il guadagno giusto) e controlla con la Verifica segnale doppio. |
 | La chiavetta si stacca da sola | Quasi sempre è l'alimentatore: guarda Impostazioni → Raspberry → Alimentazione e temperatura e usa quello ufficiale da 3 A. |
 | Audio a scatti | Wi-Fi debole tra telefono e Raspberry: avvicinati o usa il cavo di rete. |
 | Nessun audio | Premi 🔇 Audio spento in alto; controlla lo squelch. Su iPhone l'audio di Spectra si sente anche con il silenzioso attivo (da iOS 16.4); su sistemi più vecchi, se resta muto, togli il silenzioso. |
-| Il digitale non decodifica | Controlla il PPM, scegli il modo esatto invece di AUTO, guarda la scheda Decoder. Per il DMR prova anche digiham. |
-| Lo scanner si ferma su canali vuoti | Alza la soglia, imposta un guadagno fisso, escludi i birdie; nei banchi AUTO attiva «Solo digitali confermati». |
+| Il digitale non decodifica | Controlla che non ci sia l'avviso di saturazione o di campioni persi, il PPM, scegli il modo esatto invece di AUTO, guarda la scheda Decoder. Per il DMR prova anche digiham. |
+| Lo scanner si ferma su canali vuoti | Metti il guadagno su «auto», alza la soglia, escludi i birdie; nei banchi AUTO attiva «Solo digitali confermati». |
 | «Non sicura» nel browser | Installa il certificato (Impostazioni → Connessione sicura). |
 | Password dimenticata | Da SSH: `sudo rm ~/spectra/data/accesso.json && sudo systemctl restart spectra` |
 | Spectra non si apre | Prova http://spectra.local:8080 o l'indirizzo IP; da SSH `sudo systemctl status spectra`. |

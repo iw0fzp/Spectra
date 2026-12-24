@@ -14,7 +14,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.25</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.26</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -124,7 +124,7 @@
 
   <div class="box">
     <h3>Verifica segnale doppio</h3>
-    <p class="hint">Se una trasmissione si sente anche su un'altra frequenza, questa prova dice perché: difetto della chiavetta legato alla sintonia, intermodulazione per sovraccarico, oppure un segnale vero in aria (per esempio un altro ripetitore con lo stesso traffico). Misura il segnale grezzo a tre sintonie diverse e, con il guadagno fisso, a due guadagni. Avviala mentre la frequenza principale trasmette; dura da 20 secondi a un paio di minuti.</p>
+    <p class="hint">Se una trasmissione si sente anche su un'altra frequenza, questa prova dice perché: difetto della chiavetta legato alla sintonia, intermodulazione per sovraccarico, oppure un segnale vero in aria (per esempio un altro ripetitore con lo stesso traffico). Misura il segnale grezzo a tre sintonie diverse e a due guadagni. Avviala mentre la frequenza principale trasmette; dura da 20 secondi a un paio di minuti.</p>
     <div class="row">
       <label>Frequenza principale (MHz)<input id="dupF1" class="fqin" type="text" inputmode="decimal" autocomplete="off" style="width:140px"></label>
       <label>Dove si sente la copia (MHz)<input id="dupF2" class="fqin" type="text" inputmode="decimal" autocomplete="off" style="width:140px"></label>
@@ -483,9 +483,10 @@
   <details class="box sect" open>
     <summary>Impostazioni principali</summary>
   <form id="setForm" class="form setform" novalidate>
-    <label>Guadagno (dB o "auto")<input name="device.gain"></label>
+    <label title="auto: Spectra sceglie il guadagno sintonia per sintonia, il più alto che non satura la chiavetta (scende solo vicino ai segnali forti). Un numero: guadagno fisso in dB.">Guadagno (dB o "auto")<input name="device.gain"></label>
+    <label title="Con il guadagno automatico: valore massimo. Più in alto crescono i disturbi dalle stazioni forti fuori banda (radio FM, TV).">Guadagno automatico massimo (dB)<input name="device.agc_max_db" type="number" step="0.1" min="0" max="49.6"></label>
     <div class="wide gainfind">
-      <p class="hint">Un segnale molto forte vicino (per esempio un ripetitore a pochi metri) satura la chiavetta, che allora crea copie false su altre frequenze. <b>Trova il guadagno giusto</b> prova i guadagni dal più alto in giù, sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti, e propone il più alto senza saturazione. Dura uno o due minuti.</p>
+      <p class="hint">Un segnale molto forte vicino (per esempio un ripetitore a pochi metri) satura la chiavetta, che allora crea copie false su altre frequenze. Con il guadagno su «auto» Spectra lo regola già da solo, sintonia per sintonia. Con un guadagno fisso, <b>Trova il guadagno giusto</b> prova i guadagni dal più alto in giù, sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti, e propone il più alto senza saturazione. Dura uno o due minuti.</p>
       <div class="row"><button type="button" id="btnGainFind">Trova il guadagno giusto</button><button type="button" id="btnGainStop">Annulla</button><span id="gainStatus" class="mono muted"></span></div>
       <div id="gainResult"></div>
     </div>

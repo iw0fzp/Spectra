@@ -102,6 +102,46 @@ def build_windows(channels, fs):
     return windows
 
 
+class AutoGain:
+    """Guadagno automatico gestito da Spectra (impostazione "auto"), al posto dell'AGC del sintonizzatore.
+    Ogni sintonia (finestra della scansione, frequenza d'ascolto) ha il suo guadagno: il più alto che non
+    porta la chiavetta a fondo scala. Un segnale forte vicino abbassa il guadagno solo dove serve, mentre il
+    resto della banda resta alla massima sensibilità. Scende subito alla prima saturazione, risale di un
+    passo solo dopo un periodo tranquillo con il segnale lontano dal fondo scala."""
+
+    CLIP_BAD = 1e-4             # oltre lo 0,01% di campioni a fondo scala la lettura è falsata
+    PEAK_HI = 0.85              # picco oltre l'85% della scala: si scende
+    PEAK_LO = 0.30              # picco sotto il 30% (circa 10 dB di margine): si può salire
+
+    def __init__(self, gains, gmax):
+        self.g = sorted(float(x) for x in gains) or [0.0]
+        self.imax = max([i for i, x in enumerate(self.g) if x <= gmax + 0.05] or [0])
+        self.idx = {}
+        self.calm = {}
+
+    def gain(self, key, near=None):
+        if key not in self.idx and near is not None and near in self.idx:
+            self.idx[key] = self.idx[near]      # parte dal guadagno della finestra che contiene la frequenza
+        return self.g[self.idx.get(key, self.imax)]
+
+    def update(self, key, clip, peak, up_after):
+        """Aggiorna dopo una lettura. Restituisce (nuovo guadagno o None, lettura falsata)."""
+        i = self.idx.get(key, self.imax)
+        bad = clip > self.CLIP_BAD
+        j = i
+        if bad or peak > self.PEAK_HI:
+            j = max(0, i - (3 if clip > 1e-2 else 2 if bad else 1))
+            self.calm[key] = 0
+        elif peak < self.PEAK_LO and i < self.imax:
+            self.calm[key] = self.calm.get(key, 0) + 1
+            if self.calm[key] >= up_after:
+                j, self.calm[key] = i + 1, 0
+        else:
+            self.calm[key] = 0
+        self.idx[key] = j
+        return (self.g[j] if j != i else None), bad
+
+
 class ListenChain:
     def use_am(self):
         """Catena AM (anche quando l'AM è fissato a mano su un canale in AUTO): un secondo filtro di
@@ -205,6 +245,8 @@ class Engine(threading.Thread):
         self._abuf = np.empty(0, np.complex64)
         self.async_drops = 0
         self.clip_listen = 0.0      # frazione di campioni a fondo scala in ascolto (media breve)
+        self.agc = None             # guadagno automatico di Spectra (AutoGain) se il guadagno è "auto"
+        self._cur_gain = None       # guadagno applicato alla chiavetta (dB)
         self.clip_win = {}          # ... per ogni finestra della scansione (ultima misura)
         self._next_retry = 0.0
         self._retry_quiet = False
@@ -250,16 +292,18 @@ class Engine(threading.Thread):
     def _apply_device(self):
         d = self.cfg.section("device")
         g = d.get("gain", "auto")
-        # S-meter: serve un guadagno fisso, con il guadagno automatico il livello non è stimabile
-        self._gain_db = None if str(g).lower() == "auto" else float(g)
         self.clip_win = {}
         self.clip_listen = 0.0
         self._lvl_cal = float(d.get("level_cal_db", -50.0))
         self._lvl_ok = bool(d.get("level_calibrated", False))
-        try:
-            self.sdr.gain = "auto" if str(g).lower() == "auto" else float(g)
-        except Exception as e:  # noqa: BLE001
-            self._error(f"Guadagno non applicabile: {e}")
+        self._cur_gain = None
+        if str(g).lower() == "auto":
+            gains = getattr(self.sdr, "valid_gains_db", None) or [0.0, 9.0, 19.7, 29.7, 38.6, 49.6]
+            self.agc = AutoGain(gains, float(d.get("agc_max_db", 40.2)))
+            self._set_gain(self.agc.g[self.agc.imax])
+        else:
+            self.agc = None
+            self._set_gain(float(g))
         ppm = int(d.get("ppm", 0) or 0)
         if ppm != getattr(self, "_applied_ppm", 0):
             try:
@@ -268,6 +312,30 @@ class Engine(threading.Thread):
                 pass  # librtlsdr rifiuta il valore se è già impostato
             self._applied_ppm = ppm
             self.afc_ppm = None     # la stima dell'AFC valeva per la correzione precedente
+
+    def _set_gain(self, g):
+        """Guadagno fisso della chiavetta (l'AGC del sintonizzatore non si usa più)."""
+        if self._cur_gain is not None and abs(self._cur_gain - g) < 0.05:
+            return
+        try:
+            self.sdr.gain = float(g)
+            self._cur_gain = float(g)
+        except Exception as e:  # noqa: BLE001
+            self._error(f"Guadagno non applicabile: {e}")
+
+    @property
+    def _gain_db(self):
+        return self._cur_gain
+
+    @staticmethod
+    def _levels(x):
+        """Saturazione (frazione di campioni con I o Q a fondo scala) e picco del segnale (0-1)."""
+        k = x[:: max(1, len(x) // 32768)]
+        a = np.maximum(np.abs(k.real), np.abs(k.imag))
+        clip = float(np.mean(a > 0.98))
+        n = len(a)
+        peak = float(np.partition(a, n - 1 - n // 2000)[n - 1 - n // 2000]) if n else 0.0     # 99,95° percentile
+        return clip, peak
 
     def _set_fs(self, fs):
         if self._cur_fs != fs:
@@ -356,12 +424,20 @@ class Engine(threading.Thread):
         In ascolto media breve; in scansione l'ultima misura di ogni finestra (conta la peggiore)."""
         if x is None or len(x) == 0:
             return
-        k = x[:: max(1, len(x) // 32768)]
-        f = float(np.mean((np.abs(k.real) > 0.98) | (np.abs(k.imag) > 0.98)))
+        f, peak = self._levels(x)
         if win is None:
             self.clip_listen = 0.6 * self.clip_listen + 0.4 * f
         else:
             self.clip_win[win] = f
+        bad = False
+        if self.agc is not None:
+            key = win if win is not None else ("L", self.chain.freq if self.chain is not None else 0)
+            g, bad = self.agc.update(key, f, peak, up_after=3 if win is not None else 40)
+            if g is not None:
+                self._set_gain(g)
+                if win is None:
+                    self.clip_listen = 0.0      # nuova misura con il nuovo guadagno
+        return bad
 
     def _clip_now(self):
         if self.state in ("scan", "paused") or (self.state == "memscan" and not self.chain):
@@ -777,7 +853,7 @@ class Engine(threading.Thread):
                 self._build_plan()
             wins = [w[0] for w in (self.plan or [])]
             # con il guadagno più alto in prova si trovano le finestre con i segnali più forti
-            self.sdr.gain = gains[-1]
+            self._set_gain(gains[-1])
             scored = []
             for i, wc in enumerate(wins):
                 if self._cancel_requested(cancel):
@@ -799,7 +875,7 @@ class Engine(threading.Thread):
                 if self._cancel_requested(cancel):
                     ev(phase="error", msg="Ricerca annullata.")
                     return
-                self.sdr.gain = g
+                self._set_gain(g)
                 worst_clip, worst_pk = 0.0, 0.0
                 for c in centers:
                     m = self._gain_probe(c)
@@ -822,10 +898,7 @@ class Engine(threading.Thread):
                            "margine). Premi Applica per usarlo.")
             ev(phase="done", **res)
         finally:
-            try:
-                self.sdr.gain = "auto" if str(g_conf).lower() == "auto" else float(g_conf)
-            except Exception:  # noqa: BLE001
-                pass
+            self._restore_gain()
             finish()
 
     # --- verifica di un segnale doppio --------------------------------------------
@@ -885,7 +958,8 @@ class Engine(threading.Thread):
         deltas = (300_000, -420_000, 610_000)
         dev = self.cfg.section("device")
         g = dev.get("gain", "auto")
-        manual = str(g).lower() != "auto"
+        g_base = float(g) if str(g).lower() != "auto" else self._cur_gain
+        manual = g_base is not None
         rel = {d: [] for d in deltas + ("L",)}  # livello copia - livello principale, per sintonia
         s2v = {d: [] for d in deltas + ("L",)}
         clips, t0, cycles = [], time.time(), 0
@@ -929,7 +1003,7 @@ class Engine(threading.Thread):
             # prova del guadagno: solo con guadagno fisso (con l'automatico il livello non è confrontabile)
             gain_test = None
             if manual and max(snr2) >= 6.0:
-                g0 = float(g)
+                g0 = float(g_base)
                 g1 = max(0.0, g0 - 10.0)
                 d = deltas[0]
                 drops = {g0: [], g1: []}
@@ -940,12 +1014,12 @@ class Engine(threading.Thread):
                         return
                     vals = {}
                     for gg in (g0, g1):
-                        self.sdr.gain = gg
+                        self._set_gain(gg)
                         m1, m2 = self._dup_level(f1, d, bw), self._dup_level(f2, d, bw)
                         if m1 is None or m2 is None:
                             break
                         vals[gg] = (m1, m2)
-                    self.sdr.gain = g0
+                    self._set_gain(g0)
                     if len(vals) == 2 and vals[g0][0][1] >= 10.0 and vals[g1][0][1] >= 6.0:
                         n_ok += 1
                         for gg in (g0, g1):
@@ -984,17 +1058,13 @@ class Engine(threading.Thread):
             else:
                 v = ("probabile_vero", "La copia ha lo stesso livello a ogni sintonia, quindi non è un difetto "
                      "della sintonia della chiavetta. Per distinguere un segnale vero dall'intermodulazione serve "
-                     "il guadagno fisso (Impostazioni): con il guadagno automatico la prova non si può fare.")
+                     "una prova a due guadagni, che non è riuscita (il segnale principale non c'era abbastanza a lungo).")
             res["verdict"], res["msg"] = v
             if res["clip_pct"] >= 0.5:
                 res["msg"] += f" Attenzione: il {res['clip_pct']}% dei campioni è a fondo scala (chiavetta saturata)."
             ev(phase="done", **res)
         finally:
-            try:
-                if manual:
-                    self.sdr.gain = float(g)
-            except Exception:  # noqa: BLE001
-                pass
+            self._restore_gain()
             finish()
 
     # --- DAB/DAB+ -----------------------------------------------------------------
@@ -1162,6 +1232,13 @@ class Engine(threading.Thread):
     def _setup_listen(self, freq, mode, bw):
         off = int(self.cfg.section("device").get("offset_hz", 60000))
         self._set_fs(SDR_LISTEN_FS)
+        if self.agc is not None:
+            near = None
+            for w in (self.plan or []):
+                if w[1] and w[1][0].freq <= freq <= w[1][-1].freq:
+                    near = w[0]
+                    break
+            self._set_gain(self.agc.gain(("L", freq), near=near))
         self.sdr.center_freq = freq + off
         self._async_flush()
         self._pre = self._new_pre()
@@ -1565,13 +1642,18 @@ class Engine(threading.Thread):
         if self.win >= len(self.plan):
             self.win = 0
         wc, chans, offs, bws = self.plan[self.win]
+        if self.agc is not None:
+            self._set_gain(self.agc.gain(wc))
         self.sdr.center_freq = wc
         if self._read(SCAN_SETTLE) is None:
             return
         x = self._read(SCAN_BLOCK)
         if x is None:
             return
-        self._note_clip(x, wc)
+        if self._note_clip(x, wc) and self.agc is not None:
+            # chiavetta saturata: la lettura contiene copie false (intermodulazione). Non si cerca niente
+            # qui; il guadagno è già stato abbassato e la finestra si rimisura subito
+            return
         now = time.time()
         segs = dsp.psd_segments(x, SCAN_NFFT, SCAN_SEGS)
         p = dsp.patch_dc(segs.mean(axis=0))
@@ -1925,12 +2007,18 @@ class Engine(threading.Thread):
         thr = float(self.cfg.section("scan")["threshold_db"])
         best = None
         for wc, wch, offs, bws in build_windows(chans, fs):
+            if self.agc is not None:
+                self._set_gain(self.agc.gain(("P", wc)))
             self.sdr.center_freq = wc
             if self._read(SCAN_SETTLE) is None:
                 return None
             x = self._read(SCAN_BLOCK)
             if x is None:
                 return None
+            if self.agc is not None:
+                g, bad = self.agc.update(("P", wc), *self._levels(x), up_after=3)
+                if bad:
+                    continue            # saturata: si riprova al prossimo controllo col guadagno più basso
             p = dsp.patch_dc(dsp.psd(x, SCAN_NFFT))
             floor = dsp.noise_floor(p)
             snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=[c.bank["mode"] in PEAK_MODES for c in wch])
@@ -1947,8 +2035,19 @@ class Engine(threading.Thread):
         if c is None or self.sdr is None:
             return
         self._set_fs(SDR_LISTEN_FS)
+        if self.agc is not None:
+            self._set_gain(self.agc.gain(("L", c.freq)))
         self.sdr.center_freq = c.freq + c.offset
         self._async_flush()
+
+    def _restore_gain(self):
+        """Dopo le prove che cambiano il guadagno (ricerca, verifica): torna a quello delle impostazioni."""
+        self._cur_gain = None
+        if self.agc is not None:
+            key = ("L", self.chain.freq) if self.chain is not None else None
+            self._set_gain(self.agc.gain(key) if key else self.agc.g[self.agc.imax])
+        else:
+            self._set_gain(float(self.cfg.section("device").get("gain", 30)))
 
     def _start_prio_hold(self, snr, ch):
         now = time.time()
@@ -2014,7 +2113,11 @@ class Engine(threading.Thread):
         s["skipped"] = sorted(f for f, t in self.temp_skip.items() if t > now)
         if self.state in ("listen", "hold", "scan", "memscan", "paused"):
             s["clip_pct"] = round(100.0 * self._clip_now(), 2)
-            s["gain"] = self.cfg.section("device").get("gain", "auto")
+            s["gain"] = (f"auto {self._cur_gain:g} dB" if self.agc is not None and self._cur_gain is not None
+                         else self.cfg.section("device").get("gain", "auto"))
+            if self.agc is not None:
+                # col guadagno automatico la saturazione conta solo se c'è anche al guadagno più basso
+                s["agc_floor"] = self._cur_gain is not None and self._cur_gain <= self.agc.g[0] + 0.05
         if self.sim and self.sdr is not None:
             s["sim_lost_s"] = round(getattr(self.sdr, "lost_s", 0.0), 2)
         if self.async_drops:

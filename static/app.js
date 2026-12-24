@@ -190,9 +190,23 @@ function onStatus(s) {
     $('#lSqV').textContent = s.sq_auto != null ? `auto ${s.sq_auto}` : 'auto';
     if (s.sq_auto != null) $('#lSq').value = s.sq_auto;
   }
-  if (s.clip_pct != null && s.clip_pct >= 0.1) {
+  // blocchi di campioni persi (il Raspberry non tiene il passo): nei modi digitali spezzano le trame
+  if (s.async_drops) {
+    if (window.lastDrops != null && s.async_drops > window.lastDrops) window.dropsAt = Date.now();
+    window.lastDrops = s.async_drops;
+  }
+  const dropsRecent = window.dropsAt && Date.now() - window.dropsAt < 15000;
+  const agcAuto = String(s.gain || '').startsWith('auto');
+  if (s.clip_pct != null && s.clip_pct >= 0.1 && (!agcAuto || s.agc_floor)) {
     $('#clipWarn').hidden = false;
-    $('#clipTxt').textContent = `⚠ Chiavetta saturata: ${String(s.clip_pct).replace('.', ',')}% dei campioni a fondo scala (guadagno ${s.gain}). Possibili copie false su altre frequenze: abbassa il guadagno.`;
+    $('#btnClipFix').hidden = agcAuto;
+    $('#clipTxt').textContent = agcAuto
+      ? `⚠ Chiavetta saturata anche al guadagno più basso (${String(s.clip_pct).replace('.', ',')}% dei campioni a fondo scala): il segnale è troppo forte per la chiavetta. Serve un attenuatore (10-20 dB) sull'antenna o un'antenna meno esposta.`
+      : `⚠ Chiavetta saturata: ${String(s.clip_pct).replace('.', ',')}% dei campioni a fondo scala (guadagno ${s.gain}). Possibili copie false su altre frequenze: abbassa il guadagno o mettilo su «auto».`;
+  } else if (dropsRecent) {
+    $('#clipWarn').hidden = false;
+    $('#clipTxt').textContent = `⚠ Il Raspberry non tiene il passo: persi blocchi di campioni (${s.async_drops} in tutto). Nei modi digitali la decodifica si interrompe: chiudi le altre funzioni attive o controlla temperatura e alimentazione.`;
+    $('#btnClipFix').hidden = true;
   } else $('#clipWarn').hidden = true;
   const d = s.decoder || {};
   const parts = [];

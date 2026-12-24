@@ -1194,9 +1194,9 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             return bad("livello in dBm non valido")
         if not -150 <= known <= 10:
             return bad("livello fuori intervallo (-150 ... +10 dBm)")
-        g = cfg.section("device").get("gain", "auto")
-        if str(g).lower() == "auto":
-            return bad("imposta prima un guadagno fisso (Impostazioni → Chiavetta): con il guadagno automatico l'S-meter non si può tarare")
+        g = engine._cur_gain        # guadagno in uso (anche con il guadagno automatico di Spectra)
+        if g is None:
+            return bad("guadagno della chiavetta non ancora noto: metti in ascolto il segnale e riprova")
         ch = engine.chain
         if ch is None or ch.lvl is None or engine.state != "listen":
             return bad("metti prima in ascolto il segnale di riferimento (sezione Ascolto)")

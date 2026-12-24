@@ -2,6 +2,21 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Guadagno automatico di Spectra (v7.26): «auto» non usa più l'AGC del sintonizzatore, che alzava il guadagno fino a
+saturare la chiavetta con i segnali forti. Ora il guadagno lo regola Spectra, sintonia per sintonia: ogni finestra
+della scansione, ogni frequenza d'ascolto e ogni memoria prioritaria ha il suo, il più alto che non porta la
+chiavetta a fondo scala. Scende subito alla prima saturazione (di più se la saturazione è forte) e risale di un
+passo solo dopo un periodo tranquillo con il segnale ad almeno 10 dB dal fondo scala; un segnale forte abbassa il
+guadagno solo dove arriva, il resto della banda resta alla massima sensibilità. Le letture saturate della scansione
+vengono scartate e ripetute col guadagno più basso, così la saturazione non crea più segnali fantasma. Nuova
+impostazione «Guadagno automatico massimo» (40,2 dB di base). In testata si vede il guadagno in uso; l'S-meter e la
+sua taratura funzionano anche col guadagno automatico; la Verifica segnale doppio fa la prova dei due guadagni
+anche in automatico. Nuovo avviso quando il Raspberry non tiene il passo e perde blocchi di campioni (nei modi
+digitali spezza le trame). Analisi della catena DMR su un banco di prova con un segnale DMR reale (rumore,
+scostamento di frequenza fino a 2,5 kHz, canali vicini fino a 20 dB più forti): con la chiavetta non saturata dsd-fme
+decodifica il 97-99% delle trame voce fino a 12 dB di rapporto segnale/rumore e digiham il 100%; con la chiavetta
+saturata nessuno dei due decodifica più niente.
+
 Niente proposta di salvare la password (v7.25): la pagina di accesso e i campi password delle Impostazioni (accesso
 e hotspot) non usano più un modulo con campo «password», quindi Safari, Chrome e i gestori di password non
 propongono di salvarla nel portachiavi. I caratteri restano nascosti; nei browser che non sanno nasconderli in

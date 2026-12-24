@@ -13,7 +13,8 @@ DEFAULT = {
     },
     "device": {
         "index": 0,
-        "gain": "auto",          # "auto" oppure valore in dB (es. 38.6)
+        "gain": "auto",          # "auto" (guadagno gestito da Spectra, sintonia per sintonia) oppure dB fissi
+        "agc_max_db": 40.2,      # guadagno automatico: valore massimo (più in alto crescono i disturbi)
         "ppm": 0,                # correzione frequenza del quarzo
         "offset_hz": 60000,      # sintonia spostata per evitare il picco DC
         "level_cal_db": -50.0,   # S-meter: dBm stimati = dBFS - guadagno + questo valore

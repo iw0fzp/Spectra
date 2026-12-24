@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.25, creato da IW0FZP.
+tablet o telefono). Versione 7.26, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -702,7 +702,7 @@ l'indirizzo contiene una chiave che cambia quando cambi la password.
 
 **Verifica segnale doppio.** Se una trasmissione si sente anche su un'altra frequenza, scrivi la frequenza
 principale e quella della copia e premi **Verifica** mentre la principale trasmette. Spectra misura il segnale grezzo
-della chiavetta a tre sintonie diverse, nella configurazione dell'ascolto e, con il guadagno fisso, a due guadagni,
+della chiavetta a tre sintonie diverse, nella configurazione dell'ascolto e a due guadagni,
 e dice quale delle cause è:
 - **difetto della chiavetta legato alla sintonia** (immagine o ripiegamento): la copia cambia o sparisce spostando
   la sintonia;
@@ -875,9 +875,11 @@ non viene decodificato.
 
 **Impostazioni principali**
 
-- **Guadagno**: in dB o «auto». Per lo scanner è meglio un valore fisso (vedi capitolo 21). **Trova il guadagno
-  giusto** prova i guadagni dal più alto in giù sulla frequenza d'ascolto e sulle finestre della scansione con i
-  segnali più forti, e propone il più alto senza saturazione; **Applica** lo imposta.
+- **Guadagno**: «auto» (consigliato) oppure un valore fisso in dB. Con «auto» il guadagno lo regola Spectra,
+  sintonia per sintonia: il più alto che non porta la chiavetta a fondo scala (capitolo 21). **Guadagno automatico
+  massimo** ne fissa il tetto (40,2 dB di base). Con un guadagno fisso, **Trova il guadagno giusto** prova i
+  guadagni dal più alto in giù sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti,
+  e propone il più alto senza saturazione; **Applica** lo imposta.
 - **Correzione PPM**: errore di frequenza della chiavetta.
 - **Soglia SNR** dello scanner e **Squelch** dell'ascolto.
 - **Squelch automatico**.
@@ -973,13 +975,16 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 
 - **Saturazione.** Con un trasmettitore forte vicino (per esempio un ripetitore a pochi metri) la chiavetta
   satura: il suo convertitore è a 8 bit e, oltre il fondo scala, crea copie false della trasmissione su altre
-  frequenze (intermodulazione). Spectra lo segnala sotto la frequenza con «⚠ Chiavetta saturata» e la percentuale
-  di campioni a fondo scala; il pulsante accanto avvia la ricerca del guadagno giusto. Se anche il guadagno più
-  basso non basta serve un attenuatore da 10-20 dB sull'antenna. Per capire se una copia è falsa c'è la Verifica
+  frequenze (intermodulazione) e i segnali digitali non si decodificano più. Con il guadagno su «auto» Spectra
+  abbassa il guadagno solo nelle sintonie dove arriva il segnale forte e scarta le letture saturate; con un
+  guadagno fisso segnala sotto la frequenza «⚠ Chiavetta saturata» con la percentuale di campioni a fondo scala e
+  il pulsante per la ricerca del guadagno giusto. Se la chiavetta satura anche al guadagno più basso serve un
+  attenuatore da 10-20 dB sull'antenna. Per capire se una copia è falsa c'è la Verifica
   segnale doppio (capitolo 5).
-- **Guadagno.** Per lo scanner è meglio un valore fisso, per esempio 30-40 dB, invece di «auto»: evita che
-  segnali forti vicini (radio FM, cercapersone) assordino la chiavetta. Con antenne esterne in zone affollate
-  scendi a 20-28 dB.
+- **Guadagno.** Lascia «auto»: ogni finestra della scansione e ogni frequenza d'ascolto ha il suo guadagno, che
+  scende subito alla prima saturazione e risale piano quando il segnale lascia margine. In testata, accanto allo
+  stato, si vede quello in uso. Se ricevi disturbi da stazioni forti fuori dalla banda che ascolti (radio FM, TV),
+  che la chiavetta non vede come saturazione, abbassa il **Guadagno automatico massimo** (per esempio a 30 dB).
 - **Correzione PPM.** Con le RTL-SDR Blog V3/V4 lascia 0. Con una chiavetta senza TCXO, se le stazioni
   compaiono spostate di qualche kHz, prova valori tra -60 e +60 finché il segnale non cade al centro del
   canale. Nei modi digitali l'AFC corregge da solo i piccoli scostamenti.
@@ -994,12 +999,12 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 | Problema | Cosa fare |
 |---|---|
 | «usb_claim_interface error -6» o chiavetta occupata | È attivo il driver della TV digitale o un altro programma usa la chiavetta (rtl_tcp, OpenWebRX). Scollega e ricollega la chiavetta, o riavvia. |
-| La stessa trasmissione si sente su più frequenze | Quasi sempre la chiavetta è saturata da un trasmettitore vicino: guarda l'avviso «Chiavetta saturata», usa Trova il guadagno giusto e la Verifica segnale doppio. |
+| La stessa trasmissione si sente su più frequenze | Quasi sempre la chiavetta è saturata da un trasmettitore vicino: metti il guadagno su «auto» (o usa Trova il guadagno giusto) e controlla con la Verifica segnale doppio. |
 | La chiavetta si stacca da sola | Quasi sempre è l'alimentatore: guarda Impostazioni → Raspberry → Alimentazione e temperatura e usa quello ufficiale da 3 A. |
 | Audio a scatti | Wi-Fi debole tra telefono e Raspberry: avvicinati o usa il cavo di rete. |
 | Nessun audio | Premi 🔇 Audio spento in alto; controlla lo squelch. Su iPhone l'audio di Spectra si sente anche con il silenzioso attivo (da iOS 16.4); su sistemi più vecchi, se resta muto, togli il silenzioso. |
-| Il digitale non decodifica | Controlla il PPM, scegli il modo esatto invece di AUTO, guarda la scheda Decoder. Per il DMR prova anche digiham. |
-| Lo scanner si ferma su canali vuoti | Alza la soglia, imposta un guadagno fisso, escludi i birdie; nei banchi AUTO attiva «Solo digitali confermati». |
+| Il digitale non decodifica | Controlla che non ci sia l'avviso di saturazione o di campioni persi, il PPM, scegli il modo esatto invece di AUTO, guarda la scheda Decoder. Per il DMR prova anche digiham. |
+| Lo scanner si ferma su canali vuoti | Metti il guadagno su «auto», alza la soglia, escludi i birdie; nei banchi AUTO attiva «Solo digitali confermati». |
 | «Non sicura» nel browser | Installa il certificato (Impostazioni → Connessione sicura). |
 | Password dimenticata | Da SSH: `sudo rm ~/spectra/data/accesso.json && sudo systemctl restart spectra` |
 | Spectra non si apre | Prova http://spectra.local:8080 o l'indirizzo IP; da SSH `sudo systemctl status spectra`. |
@@ -1035,6 +1040,21 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Guadagno automatico di Spectra (v7.26): «auto» non usa più l'AGC del sintonizzatore, che alzava il guadagno fino a
+saturare la chiavetta con i segnali forti. Ora il guadagno lo regola Spectra, sintonia per sintonia: ogni finestra
+della scansione, ogni frequenza d'ascolto e ogni memoria prioritaria ha il suo, il più alto che non porta la
+chiavetta a fondo scala. Scende subito alla prima saturazione (di più se la saturazione è forte) e risale di un
+passo solo dopo un periodo tranquillo con il segnale ad almeno 10 dB dal fondo scala; un segnale forte abbassa il
+guadagno solo dove arriva, il resto della banda resta alla massima sensibilità. Le letture saturate della scansione
+vengono scartate e ripetute col guadagno più basso, così la saturazione non crea più segnali fantasma. Nuova
+impostazione «Guadagno automatico massimo» (40,2 dB di base). In testata si vede il guadagno in uso; l'S-meter e la
+sua taratura funzionano anche col guadagno automatico; la Verifica segnale doppio fa la prova dei due guadagni
+anche in automatico. Nuovo avviso quando il Raspberry non tiene il passo e perde blocchi di campioni (nei modi
+digitali spezza le trame). Analisi della catena DMR su un banco di prova con un segnale DMR reale (rumore,
+scostamento di frequenza fino a 2,5 kHz, canali vicini fino a 20 dB più forti): con la chiavetta non saturata dsd-fme
+decodifica il 97-99% delle trame voce fino a 12 dB di rapporto segnale/rumore e digiham il 100%; con la chiavetta
+saturata nessuno dei due decodifica più niente.
 
 Niente proposta di salvare la password (v7.25): la pagina di accesso e i campi password delle Impostazioni (accesso
 e hotspot) non usano più un modulo con campo «password», quindi Safari, Chrome e i gestori di password non
@@ -2322,7 +2342,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.25"
+__version__ = "7.26"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -2348,7 +2368,8 @@ DEFAULT = {
     },
     "device": {
         "index": 0,
-        "gain": "auto",          # "auto" oppure valore in dB (es. 38.6)
+        "gain": "auto",          # "auto" (guadagno gestito da Spectra, sintonia per sintonia) oppure dB fissi
+        "agc_max_db": 40.2,      # guadagno automatico: valore massimo (più in alto crescono i disturbi)
         "ppm": 0,                # correzione frequenza del quarzo
         "offset_hz": 60000,      # sintonia spostata per evitare il picco DC
         "level_cal_db": -50.0,   # S-meter: dBm stimati = dBFS - guadagno + questo valore
@@ -5697,6 +5718,46 @@ def build_windows(channels, fs):
     return windows
 
 
+class AutoGain:
+    """Guadagno automatico gestito da Spectra (impostazione "auto"), al posto dell'AGC del sintonizzatore.
+    Ogni sintonia (finestra della scansione, frequenza d'ascolto) ha il suo guadagno: il più alto che non
+    porta la chiavetta a fondo scala. Un segnale forte vicino abbassa il guadagno solo dove serve, mentre il
+    resto della banda resta alla massima sensibilità. Scende subito alla prima saturazione, risale di un
+    passo solo dopo un periodo tranquillo con il segnale lontano dal fondo scala."""
+
+    CLIP_BAD = 1e-4             # oltre lo 0,01% di campioni a fondo scala la lettura è falsata
+    PEAK_HI = 0.85              # picco oltre l'85% della scala: si scende
+    PEAK_LO = 0.30              # picco sotto il 30% (circa 10 dB di margine): si può salire
+
+    def __init__(self, gains, gmax):
+        self.g = sorted(float(x) for x in gains) or [0.0]
+        self.imax = max([i for i, x in enumerate(self.g) if x <= gmax + 0.05] or [0])
+        self.idx = {}
+        self.calm = {}
+
+    def gain(self, key, near=None):
+        if key not in self.idx and near is not None and near in self.idx:
+            self.idx[key] = self.idx[near]      # parte dal guadagno della finestra che contiene la frequenza
+        return self.g[self.idx.get(key, self.imax)]
+
+    def update(self, key, clip, peak, up_after):
+        """Aggiorna dopo una lettura. Restituisce (nuovo guadagno o None, lettura falsata)."""
+        i = self.idx.get(key, self.imax)
+        bad = clip > self.CLIP_BAD
+        j = i
+        if bad or peak > self.PEAK_HI:
+            j = max(0, i - (3 if clip > 1e-2 else 2 if bad else 1))
+            self.calm[key] = 0
+        elif peak < self.PEAK_LO and i < self.imax:
+            self.calm[key] = self.calm.get(key, 0) + 1
+            if self.calm[key] >= up_after:
+                j, self.calm[key] = i + 1, 0
+        else:
+            self.calm[key] = 0
+        self.idx[key] = j
+        return (self.g[j] if j != i else None), bad
+
+
 class ListenChain:
     def use_am(self):
         """Catena AM (anche quando l'AM è fissato a mano su un canale in AUTO): un secondo filtro di
@@ -5800,6 +5861,8 @@ class Engine(threading.Thread):
         self._abuf = np.empty(0, np.complex64)
         self.async_drops = 0
         self.clip_listen = 0.0      # frazione di campioni a fondo scala in ascolto (media breve)
+        self.agc = None             # guadagno automatico di Spectra (AutoGain) se il guadagno è "auto"
+        self._cur_gain = None       # guadagno applicato alla chiavetta (dB)
         self.clip_win = {}          # ... per ogni finestra della scansione (ultima misura)
         self._next_retry = 0.0
         self._retry_quiet = False
@@ -5845,16 +5908,18 @@ class Engine(threading.Thread):
     def _apply_device(self):
         d = self.cfg.section("device")
         g = d.get("gain", "auto")
-        # S-meter: serve un guadagno fisso, con il guadagno automatico il livello non è stimabile
-        self._gain_db = None if str(g).lower() == "auto" else float(g)
         self.clip_win = {}
         self.clip_listen = 0.0
         self._lvl_cal = float(d.get("level_cal_db", -50.0))
         self._lvl_ok = bool(d.get("level_calibrated", False))
-        try:
-            self.sdr.gain = "auto" if str(g).lower() == "auto" else float(g)
-        except Exception as e:  # noqa: BLE001
-            self._error(f"Guadagno non applicabile: {e}")
+        self._cur_gain = None
+        if str(g).lower() == "auto":
+            gains = getattr(self.sdr, "valid_gains_db", None) or [0.0, 9.0, 19.7, 29.7, 38.6, 49.6]
+            self.agc = AutoGain(gains, float(d.get("agc_max_db", 40.2)))
+            self._set_gain(self.agc.g[self.agc.imax])
+        else:
+            self.agc = None
+            self._set_gain(float(g))
         ppm = int(d.get("ppm", 0) or 0)
         if ppm != getattr(self, "_applied_ppm", 0):
             try:
@@ -5863,6 +5928,30 @@ class Engine(threading.Thread):
                 pass  # librtlsdr rifiuta il valore se è già impostato
             self._applied_ppm = ppm
             self.afc_ppm = None     # la stima dell'AFC valeva per la correzione precedente
+
+    def _set_gain(self, g):
+        """Guadagno fisso della chiavetta (l'AGC del sintonizzatore non si usa più)."""
+        if self._cur_gain is not None and abs(self._cur_gain - g) < 0.05:
+            return
+        try:
+            self.sdr.gain = float(g)
+            self._cur_gain = float(g)
+        except Exception as e:  # noqa: BLE001
+            self._error(f"Guadagno non applicabile: {e}")
+
+    @property
+    def _gain_db(self):
+        return self._cur_gain
+
+    @staticmethod
+    def _levels(x):
+        """Saturazione (frazione di campioni con I o Q a fondo scala) e picco del segnale (0-1)."""
+        k = x[:: max(1, len(x) // 32768)]
+        a = np.maximum(np.abs(k.real), np.abs(k.imag))
+        clip = float(np.mean(a > 0.98))
+        n = len(a)
+        peak = float(np.partition(a, n - 1 - n // 2000)[n - 1 - n // 2000]) if n else 0.0     # 99,95° percentile
+        return clip, peak
 
     def _set_fs(self, fs):
         if self._cur_fs != fs:
@@ -5951,12 +6040,20 @@ class Engine(threading.Thread):
         In ascolto media breve; in scansione l'ultima misura di ogni finestra (conta la peggiore)."""
         if x is None or len(x) == 0:
             return
-        k = x[:: max(1, len(x) // 32768)]
-        f = float(np.mean((np.abs(k.real) > 0.98) | (np.abs(k.imag) > 0.98)))
+        f, peak = self._levels(x)
         if win is None:
             self.clip_listen = 0.6 * self.clip_listen + 0.4 * f
         else:
             self.clip_win[win] = f
+        bad = False
+        if self.agc is not None:
+            key = win if win is not None else ("L", self.chain.freq if self.chain is not None else 0)
+            g, bad = self.agc.update(key, f, peak, up_after=3 if win is not None else 40)
+            if g is not None:
+                self._set_gain(g)
+                if win is None:
+                    self.clip_listen = 0.0      # nuova misura con il nuovo guadagno
+        return bad
 
     def _clip_now(self):
         if self.state in ("scan", "paused") or (self.state == "memscan" and not self.chain):
@@ -6372,7 +6469,7 @@ class Engine(threading.Thread):
                 self._build_plan()
             wins = [w[0] for w in (self.plan or [])]
             # con il guadagno più alto in prova si trovano le finestre con i segnali più forti
-            self.sdr.gain = gains[-1]
+            self._set_gain(gains[-1])
             scored = []
             for i, wc in enumerate(wins):
                 if self._cancel_requested(cancel):
@@ -6394,7 +6491,7 @@ class Engine(threading.Thread):
                 if self._cancel_requested(cancel):
                     ev(phase="error", msg="Ricerca annullata.")
                     return
-                self.sdr.gain = g
+                self._set_gain(g)
                 worst_clip, worst_pk = 0.0, 0.0
                 for c in centers:
                     m = self._gain_probe(c)
@@ -6417,10 +6514,7 @@ class Engine(threading.Thread):
                            "margine). Premi Applica per usarlo.")
             ev(phase="done", **res)
         finally:
-            try:
-                self.sdr.gain = "auto" if str(g_conf).lower() == "auto" else float(g_conf)
-            except Exception:  # noqa: BLE001
-                pass
+            self._restore_gain()
             finish()
 
     # --- verifica di un segnale doppio --------------------------------------------
@@ -6480,7 +6574,8 @@ class Engine(threading.Thread):
         deltas = (300_000, -420_000, 610_000)
         dev = self.cfg.section("device")
         g = dev.get("gain", "auto")
-        manual = str(g).lower() != "auto"
+        g_base = float(g) if str(g).lower() != "auto" else self._cur_gain
+        manual = g_base is not None
         rel = {d: [] for d in deltas + ("L",)}  # livello copia - livello principale, per sintonia
         s2v = {d: [] for d in deltas + ("L",)}
         clips, t0, cycles = [], time.time(), 0
@@ -6524,7 +6619,7 @@ class Engine(threading.Thread):
             # prova del guadagno: solo con guadagno fisso (con l'automatico il livello non è confrontabile)
             gain_test = None
             if manual and max(snr2) >= 6.0:
-                g0 = float(g)
+                g0 = float(g_base)
                 g1 = max(0.0, g0 - 10.0)
                 d = deltas[0]
                 drops = {g0: [], g1: []}
@@ -6535,12 +6630,12 @@ class Engine(threading.Thread):
                         return
                     vals = {}
                     for gg in (g0, g1):
-                        self.sdr.gain = gg
+                        self._set_gain(gg)
                         m1, m2 = self._dup_level(f1, d, bw), self._dup_level(f2, d, bw)
                         if m1 is None or m2 is None:
                             break
                         vals[gg] = (m1, m2)
-                    self.sdr.gain = g0
+                    self._set_gain(g0)
                     if len(vals) == 2 and vals[g0][0][1] >= 10.0 and vals[g1][0][1] >= 6.0:
                         n_ok += 1
                         for gg in (g0, g1):
@@ -6579,17 +6674,13 @@ class Engine(threading.Thread):
             else:
                 v = ("probabile_vero", "La copia ha lo stesso livello a ogni sintonia, quindi non è un difetto "
                      "della sintonia della chiavetta. Per distinguere un segnale vero dall'intermodulazione serve "
-                     "il guadagno fisso (Impostazioni): con il guadagno automatico la prova non si può fare.")
+                     "una prova a due guadagni, che non è riuscita (il segnale principale non c'era abbastanza a lungo).")
             res["verdict"], res["msg"] = v
             if res["clip_pct"] >= 0.5:
                 res["msg"] += f" Attenzione: il {res['clip_pct']}% dei campioni è a fondo scala (chiavetta saturata)."
             ev(phase="done", **res)
         finally:
-            try:
-                if manual:
-                    self.sdr.gain = float(g)
-            except Exception:  # noqa: BLE001
-                pass
+            self._restore_gain()
             finish()
 
     # --- DAB/DAB+ -----------------------------------------------------------------
@@ -6757,6 +6848,13 @@ class Engine(threading.Thread):
     def _setup_listen(self, freq, mode, bw):
         off = int(self.cfg.section("device").get("offset_hz", 60000))
         self._set_fs(SDR_LISTEN_FS)
+        if self.agc is not None:
+            near = None
+            for w in (self.plan or []):
+                if w[1] and w[1][0].freq <= freq <= w[1][-1].freq:
+                    near = w[0]
+                    break
+            self._set_gain(self.agc.gain(("L", freq), near=near))
         self.sdr.center_freq = freq + off
         self._async_flush()
         self._pre = self._new_pre()
@@ -7160,13 +7258,18 @@ class Engine(threading.Thread):
         if self.win >= len(self.plan):
             self.win = 0
         wc, chans, offs, bws = self.plan[self.win]
+        if self.agc is not None:
+            self._set_gain(self.agc.gain(wc))
         self.sdr.center_freq = wc
         if self._read(SCAN_SETTLE) is None:
             return
         x = self._read(SCAN_BLOCK)
         if x is None:
             return
-        self._note_clip(x, wc)
+        if self._note_clip(x, wc) and self.agc is not None:
+            # chiavetta saturata: la lettura contiene copie false (intermodulazione). Non si cerca niente
+            # qui; il guadagno è già stato abbassato e la finestra si rimisura subito
+            return
         now = time.time()
         segs = dsp.psd_segments(x, SCAN_NFFT, SCAN_SEGS)
         p = dsp.patch_dc(segs.mean(axis=0))
@@ -7520,12 +7623,18 @@ class Engine(threading.Thread):
         thr = float(self.cfg.section("scan")["threshold_db"])
         best = None
         for wc, wch, offs, bws in build_windows(chans, fs):
+            if self.agc is not None:
+                self._set_gain(self.agc.gain(("P", wc)))
             self.sdr.center_freq = wc
             if self._read(SCAN_SETTLE) is None:
                 return None
             x = self._read(SCAN_BLOCK)
             if x is None:
                 return None
+            if self.agc is not None:
+                g, bad = self.agc.update(("P", wc), *self._levels(x), up_after=3)
+                if bad:
+                    continue            # saturata: si riprova al prossimo controllo col guadagno più basso
             p = dsp.patch_dc(dsp.psd(x, SCAN_NFFT))
             floor = dsp.noise_floor(p)
             snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=[c.bank["mode"] in PEAK_MODES for c in wch])
@@ -7542,8 +7651,19 @@ class Engine(threading.Thread):
         if c is None or self.sdr is None:
             return
         self._set_fs(SDR_LISTEN_FS)
+        if self.agc is not None:
+            self._set_gain(self.agc.gain(("L", c.freq)))
         self.sdr.center_freq = c.freq + c.offset
         self._async_flush()
+
+    def _restore_gain(self):
+        """Dopo le prove che cambiano il guadagno (ricerca, verifica): torna a quello delle impostazioni."""
+        self._cur_gain = None
+        if self.agc is not None:
+            key = ("L", self.chain.freq) if self.chain is not None else None
+            self._set_gain(self.agc.gain(key) if key else self.agc.g[self.agc.imax])
+        else:
+            self._set_gain(float(self.cfg.section("device").get("gain", 30)))
 
     def _start_prio_hold(self, snr, ch):
         now = time.time()
@@ -7609,7 +7729,11 @@ class Engine(threading.Thread):
         s["skipped"] = sorted(f for f, t in self.temp_skip.items() if t > now)
         if self.state in ("listen", "hold", "scan", "memscan", "paused"):
             s["clip_pct"] = round(100.0 * self._clip_now(), 2)
-            s["gain"] = self.cfg.section("device").get("gain", "auto")
+            s["gain"] = (f"auto {self._cur_gain:g} dB" if self.agc is not None and self._cur_gain is not None
+                         else self.cfg.section("device").get("gain", "auto"))
+            if self.agc is not None:
+                # col guadagno automatico la saturazione conta solo se c'è anche al guadagno più basso
+                s["agc_floor"] = self._cur_gain is not None and self._cur_gain <= self.agc.g[0] + 0.05
         if self.sim and self.sdr is not None:
             s["sim_lost_s"] = round(getattr(self.sdr, "lost_s", 0.0), 2)
         if self.async_drops:
@@ -10790,9 +10914,9 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             return bad("livello in dBm non valido")
         if not -150 <= known <= 10:
             return bad("livello fuori intervallo (-150 ... +10 dBm)")
-        g = cfg.section("device").get("gain", "auto")
-        if str(g).lower() == "auto":
-            return bad("imposta prima un guadagno fisso (Impostazioni → Chiavetta): con il guadagno automatico l'S-meter non si può tarare")
+        g = engine._cur_gain        # guadagno in uso (anche con il guadagno automatico di Spectra)
+        if g is None:
+            return bad("guadagno della chiavetta non ancora noto: metti in ascolto il segnale e riprova")
         ch = engine.chain
         if ch is None or ch.lvl is None or engine.state != "listen":
             return bad("metti prima in ascolto il segnale di riferimento (sezione Ascolto)")
@@ -11365,7 +11489,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.25</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.26</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -11475,7 +11599,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 
   <div class="box">
     <h3>Verifica segnale doppio</h3>
-    <p class="hint">Se una trasmissione si sente anche su un'altra frequenza, questa prova dice perché: difetto della chiavetta legato alla sintonia, intermodulazione per sovraccarico, oppure un segnale vero in aria (per esempio un altro ripetitore con lo stesso traffico). Misura il segnale grezzo a tre sintonie diverse e, con il guadagno fisso, a due guadagni. Avviala mentre la frequenza principale trasmette; dura da 20 secondi a un paio di minuti.</p>
+    <p class="hint">Se una trasmissione si sente anche su un'altra frequenza, questa prova dice perché: difetto della chiavetta legato alla sintonia, intermodulazione per sovraccarico, oppure un segnale vero in aria (per esempio un altro ripetitore con lo stesso traffico). Misura il segnale grezzo a tre sintonie diverse e a due guadagni. Avviala mentre la frequenza principale trasmette; dura da 20 secondi a un paio di minuti.</p>
     <div class="row">
       <label>Frequenza principale (MHz)<input id="dupF1" class="fqin" type="text" inputmode="decimal" autocomplete="off" style="width:140px"></label>
       <label>Dove si sente la copia (MHz)<input id="dupF2" class="fqin" type="text" inputmode="decimal" autocomplete="off" style="width:140px"></label>
@@ -11834,9 +11958,10 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
   <details class="box sect" open>
     <summary>Impostazioni principali</summary>
   <form id="setForm" class="form setform" novalidate>
-    <label>Guadagno (dB o "auto")<input name="device.gain"></label>
+    <label title="auto: Spectra sceglie il guadagno sintonia per sintonia, il più alto che non satura la chiavetta (scende solo vicino ai segnali forti). Un numero: guadagno fisso in dB.">Guadagno (dB o "auto")<input name="device.gain"></label>
+    <label title="Con il guadagno automatico: valore massimo. Più in alto crescono i disturbi dalle stazioni forti fuori banda (radio FM, TV).">Guadagno automatico massimo (dB)<input name="device.agc_max_db" type="number" step="0.1" min="0" max="49.6"></label>
     <div class="wide gainfind">
-      <p class="hint">Un segnale molto forte vicino (per esempio un ripetitore a pochi metri) satura la chiavetta, che allora crea copie false su altre frequenze. <b>Trova il guadagno giusto</b> prova i guadagni dal più alto in giù, sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti, e propone il più alto senza saturazione. Dura uno o due minuti.</p>
+      <p class="hint">Un segnale molto forte vicino (per esempio un ripetitore a pochi metri) satura la chiavetta, che allora crea copie false su altre frequenze. Con il guadagno su «auto» Spectra lo regola già da solo, sintonia per sintonia. Con un guadagno fisso, <b>Trova il guadagno giusto</b> prova i guadagni dal più alto in giù, sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti, e propone il più alto senza saturazione. Dura uno o due minuti.</p>
       <div class="row"><button type="button" id="btnGainFind">Trova il guadagno giusto</button><button type="button" id="btnGainStop">Annulla</button><span id="gainStatus" class="mono muted"></span></div>
       <div id="gainResult"></div>
     </div>
@@ -12565,9 +12690,23 @@ function onStatus(s) {
     $('#lSqV').textContent = s.sq_auto != null ? `auto ${s.sq_auto}` : 'auto';
     if (s.sq_auto != null) $('#lSq').value = s.sq_auto;
   }
-  if (s.clip_pct != null && s.clip_pct >= 0.1) {
+  // blocchi di campioni persi (il Raspberry non tiene il passo): nei modi digitali spezzano le trame
+  if (s.async_drops) {
+    if (window.lastDrops != null && s.async_drops > window.lastDrops) window.dropsAt = Date.now();
+    window.lastDrops = s.async_drops;
+  }
+  const dropsRecent = window.dropsAt && Date.now() - window.dropsAt < 15000;
+  const agcAuto = String(s.gain || '').startsWith('auto');
+  if (s.clip_pct != null && s.clip_pct >= 0.1 && (!agcAuto || s.agc_floor)) {
     $('#clipWarn').hidden = false;
-    $('#clipTxt').textContent = `⚠ Chiavetta saturata: ${String(s.clip_pct).replace('.', ',')}% dei campioni a fondo scala (guadagno ${s.gain}). Possibili copie false su altre frequenze: abbassa il guadagno.`;
+    $('#btnClipFix').hidden = agcAuto;
+    $('#clipTxt').textContent = agcAuto
+      ? `⚠ Chiavetta saturata anche al guadagno più basso (${String(s.clip_pct).replace('.', ',')}% dei campioni a fondo scala): il segnale è troppo forte per la chiavetta. Serve un attenuatore (10-20 dB) sull'antenna o un'antenna meno esposta.`
+      : `⚠ Chiavetta saturata: ${String(s.clip_pct).replace('.', ',')}% dei campioni a fondo scala (guadagno ${s.gain}). Possibili copie false su altre frequenze: abbassa il guadagno o mettilo su «auto».`;
+  } else if (dropsRecent) {
+    $('#clipWarn').hidden = false;
+    $('#clipTxt').textContent = `⚠ Il Raspberry non tiene il passo: persi blocchi di campioni (${s.async_drops} in tutto). Nei modi digitali la decodifica si interrompe: chiudi le altre funzioni attive o controlla temperatura e alimentazione.`;
+    $('#btnClipFix').hidden = true;
   } else $('#clipWarn').hidden = true;
   const d = s.decoder || {};
   const parts = [];
