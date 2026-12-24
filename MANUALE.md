@@ -13,6 +13,10 @@ Per l'installazione rapida e i crediti vedi il [README](README.md); per le novit
 - Scanner a banchi con conferma dei segnali digitali, memorie prioritarie ed esclusioni.
 - Registro di tutte le trasmissioni, con talkgroup, ID, nominativi e testo del CW.
 - ACARS, DAB e DAB+, ADS-B, satelliti radioamatoriali con correzione Doppler, APRS e radiosonde.
+- Tre ricevitori supportati, ognuno con il suo profilo di impostazioni: RTL-SDR generica (V2), RTL-SDR Blog V3,
+  Airspy Mini (capitolo 17).
+- Cursore di sintonia sotto lo spettro: in ascolto si cambia frequenza dentro la banda mostrata senza buchi
+  nell'audio (capitolo 5).
 - Strumenti per la qualità della ricezione: avviso di saturazione, ricerca del guadagno giusto, verifica dei
   segnali doppi, calibrazione PPM.
 
@@ -51,8 +55,13 @@ Per l'installazione rapida e i crediti vedi il [README](README.md); per le novit
 - Raspberry Pi 4 (basta quello da 1 GB) con alimentatore ufficiale da 3 A: un alimentatore debole è la causa più
   comune della chiavetta che si stacca da sola.
 - Scheda microSD da almeno 16 GB con Raspberry Pi OS Lite 64 bit (Trixie o Bookworm).
-- Chiavetta RTL-SDR con sintonizzatore R820T o R828D. Le RTL-SDR Blog V3 e V4 hanno un oscillatore stabile
-  (TCXO) e non richiedono correzioni di frequenza; le chiavette generiche funzionano ma vanno calibrate.
+- Un ricevitore tra questi (si sceglie in Impostazioni, capitolo 17):
+  - **RTL-SDR generica (V2)**, con sintonizzatore R820T: funziona, ma va calibrata con la correzione PPM;
+  - **RTL-SDR Blog V3**: oscillatore stabile (TCXO), nessuna correzione di frequenza, bias-tee per un
+    preamplificatore d'antenna;
+  - **Airspy Mini**: convertitore a 12 bit (molta più dinamica prima della saturazione), oscillatore stabile,
+    campionamento a 3 o 6 MS/s. Con l'Airspy non sono disponibili ACARS, DAB, ADS-B, radiosonde e la
+    registrazione IQ, che usano programmi o formati delle sole RTL-SDR.
 - Un'antenna adatta alle bande che vuoi ascoltare. L'antennina in dotazione basta per le prove.
 - Facoltativa ma consigliata: una chiavetta USB da 16-32 GB per registro, audio e backup.
 
@@ -152,6 +161,14 @@ chiavetta: mentre sono attivi, ascolto e scansione si fermano e ripartono quando
 - **Banda**: 6,25 kHz (NXDN48, dPMR), 8 kHz (AM aeronautica), 12,5 kHz (FM stretta, DMR, D-STAR), 25 kHz
   (FM larga).
 - **−25k −12,5k +12,5k +25k** spostano la frequenza di un canale.
+- **Cursore di sintonia**: sotto lo spettro, sopra la riga «In ascolto · … MHz · fondo · picco», c'è un cursore
+  allineato al grafico. Trascinandolo la frequenza d'ascolto si sposta avanti e indietro dentro la banda mostrata
+  (passi di 1,25 kHz; con le frecce della tastiera passo per passo), e la frequenza grande in alto la segue.
+  Il ricevitore resta fermo: cambia solo la sintonia digitale, quindi l'audio non si interrompe. Il cursore
+  arriva fino a 100 kHz dal centro della banda, dove arriva il filtro d'ingresso. Con le RTL-SDR, se il canale
+  finirebbe sul centro esatto della banda (dove la chiavetta ha un disturbo fisso), Spectra risintonizza la
+  chiavetta e la banda mostrata si sposta. Anche un clic sullo spettro, dentro la banda, sintonizza allo stesso
+  modo. La frequenza scritta nel campo resta quella di partenza.
 - **★ Memorizza** salva frequenza, modo, banda, squelch e slot in una memoria.
 
 **Testo del CW.** In modo CW, sotto la frequenza compare una riga con il testo decodificato, la velocità in
@@ -348,11 +365,27 @@ non viene decodificato.
 
 ## 17. Impostazioni
 
+**Ricevitore.** In cima alle Impostazioni si sceglie il ricevitore collegato: **RTL-SDR generica (V2)**,
+**RTL-SDR Blog V3** o **Airspy Mini**. Sotto compare una breve descrizione del modello. Ogni ricevitore ha il suo
+**profilo**: guadagno, guadagno automatico massimo, correzione PPM, bias-tee, campionamento, offset di sintonia e
+taratura dell'S-meter. Cambiando ricevitore Spectra salva il profilo di quello in uso e carica quello del nuovo
+(la prima volta con valori adatti al modello: per esempio PPM 0 per V3 e Airspy, che hanno l'oscillatore
+compensato); ascolto e scansione si fermano e il ricevitore viene riaperto. Tornando a un modello si ritrovano
+le sue impostazioni.
+
+- **Bias-tee** (V3 e Airspy): manda tensione sul cavo d'antenna per alimentare un preamplificatore. Attivalo
+  solo se il preamplificatore c'è.
+- **Campionamento in scansione** (Airspy): 3 MS/s o 6 MS/s. A 6 MS/s ogni sintonia copre circa 4,5 MHz invece di
+  2,2 e una passata dello scanner dura circa la metà, ma il Raspberry lavora di più. Con le RTL-SDR il
+  campionamento si regola nelle impostazioni avanzate (2,048 MS/s di base).
+
 **Impostazioni principali**
 
 - **Guadagno**: «auto» (consigliato) oppure un valore fisso in dB. Con «auto» il guadagno lo regola Spectra,
   sintonia per sintonia: il più alto che non porta la chiavetta a fondo scala (capitolo 21). **Guadagno automatico
-  massimo** ne fissa il tetto (40,2 dB di base). Con un guadagno fisso, **Trova il guadagno giusto** prova i
+  massimo** ne fissa il tetto (40,2 dB di base con le RTL-SDR). Con l'Airspy il guadagno segue il profilo di
+  linearità consigliato dal costruttore (LNA, mixer e VGA insieme, 22 passi): è espresso in dB approssimati, 2 per
+  passo, con 34 (passo 17) come tetto di base; in testata compare il passo in uso. Con un guadagno fisso, **Trova il guadagno giusto** prova i
   guadagni dal più alto in giù sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti,
   e propone il più alto senza saturazione; **Applica** lo imposta.
 - **Correzione PPM**: errore di frequenza della chiavetta.
@@ -482,6 +515,7 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 | Lo scanner si ferma su canali vuoti | Metti il guadagno su «auto», alza la soglia, escludi i birdie; nei banchi AUTO attiva «Solo digitali confermati». |
 | «Non sicura» nel browser | Installa il certificato (Impostazioni → Connessione sicura). |
 | Password dimenticata | Da SSH: `sudo rm ~/spectra/data/accesso.json && sudo systemctl restart spectra` |
+| Airspy: «libreria dell'Airspy non installata» o «Airspy non trovato» | Se hai aggiornato con il pulsante, da SSH: `sudo apt install libairspy0 airspy`, poi `sudo systemctl restart spectra`. Con `airspy_info` controlli che il Raspberry lo veda; se lo vede solo da root, rifai l'installazione (aggiunge i permessi USB). |
 | Spectra non si apre | Prova http://spectra.local:8080 o l'indirizzo IP; da SSH `sudo systemctl status spectra`. |
 
 ## 23. Comandi utili da SSH

@@ -11,7 +11,7 @@ import time
 
 import numpy as np
 
-from . import dsp
+from . import devices, dsp
 from .acars import AcarsRunner
 from .adsb import AdsbRunner
 from .dab import CHANNELS as DAB_CHANNELS, DabRunner
@@ -139,7 +139,9 @@ class AutoGain:
         else:
             self.calm[key] = 0
         self.idx[key] = j
-        return (self.g[j] if j != i else None), bad
+        # «lettura da rifare» solo se il guadagno è sceso davvero: al guadagno minimo la saturazione resta
+        # (segnale troppo forte anche così) e rimisurare non cambierebbe niente
+        return (self.g[j] if j != i else None), bad and j != i
 
 
 class ListenChain:
@@ -236,6 +238,9 @@ class Engine(threading.Thread):
         self._last_spec = 0.0
         self._last_sweep = 0.0
         self._cur_fs = None
+        self.model_info = None
+        self._refresh_model()       # ricevitore scelto e campionamenti
+        self.status["receiver"] = self.model_info["label"]
         self.iq_dir = None          # cartella delle registrazioni IQ (impostata dal server)
         self.free_mb = None
         self.want_scan = False      # la scansione deve essere attiva (anche dopo errori)
@@ -263,22 +268,46 @@ class Engine(threading.Thread):
     def _open(self, quiet=False):
         if self.sdr is not None:
             return True
+        dev = self.cfg.section("device")
+        self._refresh_model()
+        mi = self.model_info
         try:
             if self.sim:
                 from .sim import SimSDR
-                self.sdr = SimSDR()
+                self.sdr = SimSDR(model=mi["type"])
+            elif mi["driver"] == "airspy":
+                self.sdr = devices.AirspyDevice(sample_rate=self.scan_fs)
             else:
                 from rtlsdr import RtlSdr
-                self.sdr = RtlSdr(device_index=int(self.cfg.section("device")["index"]))
+                self.sdr = RtlSdr(device_index=int(dev["index"]))
             self._cur_fs = None
             self._applied_ppm = 0
+            self._applied_bias = None
             self._apply_device()
             return True
         except Exception as e:  # noqa: BLE001
+            if self.sdr is not None:
+                try:
+                    self.sdr.close()
+                except Exception:  # noqa: BLE001
+                    pass
             self.sdr = None
             if not quiet:
-                self._error(f"Impossibile aprire la chiavetta RTL-SDR: {e}")
+                self._error(f"Impossibile aprire il ricevitore ({mi['label']}): {e}")
             return False
+
+    def _refresh_model(self):
+        """Modello di ricevitore scelto nelle impostazioni e campionamenti che ne derivano."""
+        dev = self.cfg.section("device")
+        mi = devices.info(dev)
+        if mi["driver"] == "rtl":
+            mi["scan_fs"] = int(self.cfg.section("scan").get("sample_rate", 2_048_000))
+        changed = getattr(self, "model_info", None) is None or any(
+            self.model_info.get(k) != mi.get(k) for k in ("type", "scan_fs", "listen_fs"))
+        self.model_info = mi
+        if changed:
+            self._set_rates()
+        return changed
 
     def _close(self):
         self._async_stop()
@@ -312,6 +341,14 @@ class Engine(threading.Thread):
                 pass  # librtlsdr rifiuta il valore se è già impostato
             self._applied_ppm = ppm
             self.afc_ppm = None     # la stima dell'AFC valeva per la correzione precedente
+        if self.model_info.get("bias_tee"):
+            bias = bool(d.get("bias_tee", False))
+            if bias != self._applied_bias and hasattr(self.sdr, "set_bias_tee"):
+                try:
+                    self.sdr.set_bias_tee(bias)
+                    self._applied_bias = bias
+                except Exception as e:  # noqa: BLE001
+                    self._error(f"Bias-tee non comandabile: {e}")
 
     def _set_gain(self, g):
         """Guadagno fisso della chiavetta (l'AGC del sintonizzatore non si usa più)."""
@@ -357,9 +394,11 @@ class Engine(threading.Thread):
         self._abuf = np.empty(0, np.complex64)
         sdr = self.sdr
 
+        iq = bool(getattr(sdr, "raw_is_iq", False))     # Airspy: blocchi già complessi
+
         def cb(buf, _ctx):
             try:
-                q.put_nowait(bytes(buf))
+                q.put_nowait(buf if iq else bytes(buf))
             except queue.Full:
                 self.async_drops += 1
 
@@ -413,9 +452,12 @@ class Engine(threading.Thread):
                 self._go_idle()
                 self._close()
                 return None
-            u = np.frombuffer(b, dtype=np.uint8).astype(np.float32)
-            x = ((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)) * (1.0 / 127.5)
-            self._abuf = np.concatenate((self._abuf, x.astype(np.complex64)))
+            if isinstance(b, np.ndarray):
+                x = b
+            else:
+                u = np.frombuffer(b, dtype=np.uint8).astype(np.float32)
+                x = (((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)) * (1.0 / 127.5)).astype(np.complex64)
+            self._abuf = np.concatenate((self._abuf, x)) if len(self._abuf) else x
         out, self._abuf = self._abuf[:n], self._abuf[n:]
         return out
 
@@ -445,11 +487,34 @@ class Engine(threading.Thread):
         return self.clip_listen
 
     def _new_pre(self):
-        return dsp.PolyDecimator(dsp.lowpass(100_000, SDR_LISTEN_FS, 127), LISTEN_PRE_D)
+        """Filtro e riduzione da listen_fs a 240 kS/s. Con le RTL-SDR (960 kS/s) è lo stesso di sempre;
+        con l'Airspy (3 MS/s) due stadi: 3 MS/s -> 600 kS/s, poi 600 kS/s -> 240 kS/s (fattore 2/5)."""
+        fs = self.listen_fs
+        if fs % LISTEN_FS == 0:
+            return dsp.PolyDecimator(dsp.lowpass(100_000, fs, 127), fs // LISTEN_FS)
+        if fs == 3_000_000:
+            return dsp.Cascade(dsp.FastDecimator(dsp.lowpass(200_000, fs, 31), 5),
+                               dsp.RationalResampler(dsp.lowpass(100_000, 1_200_000, 64), 2, 5))
+        raise ValueError(f"campionamento d'ascolto non gestito: {fs}")
+
+    def _nin(self, n):
+        """Campioni da leggere alla chiavetta per averne n a 240 kS/s."""
+        return -(-n * self.listen_fs // LISTEN_FS)
+
+    def _set_rates(self):
+        """Campionamenti e blocchi della scansione secondo il ricevitore: un bin da 1 kHz, blocchi da 96 ms
+        e assestamento di 8 ms come sempre (alle RTL-SDR: 2048, 196608 e 16384 campioni)."""
+        mi = self.model_info
+        self.scan_fs = int(mi["scan_fs"])
+        self.listen_fs = int(mi["listen_fs"])
+        self.scan_nfft = self.scan_fs // 1000
+        self.scan_block = self.scan_nfft * 96
+        self.scan_settle = self.scan_nfft * 8
+        self._pre = None
 
     def _read_listen(self, n):
         """n campioni a 240 kS/s, letti a 960 kS/s e filtrati da Spectra (niente segnali ripiegati)."""
-        x = self._read_cont(n * LISTEN_PRE_D)
+        x = self._read_cont(self._nin(n))
         if x is None:
             return None
         self._note_clip(x)
@@ -566,6 +631,12 @@ class Engine(threading.Thread):
                 self._gain_find(arg)
             elif name == "iq_record":
                 self._iq_record(arg)
+            elif name in ("dab_start", "dab_scan", "sonde_start", "adsb_start", "acars_start") \
+                    and not self.model_info.get("external"):
+                what = {"dab_start": "DAB", "dab_scan": "DAB", "sonde_start": "Radiosonde", "adsb_start": "ADS-B",
+                        "acars_start": "ACARS"}[name]
+                self._error(f"{what}: usa un programma esterno che funziona solo con le RTL-SDR, non con "
+                            f"{self.model_info['label']}.")
             elif name == "dab_start":
                 self._start_dab(arg)
             elif name == "dab_stop":
@@ -595,6 +666,8 @@ class Engine(threading.Thread):
                         self._end_hold(resume=False)
                     self._setup_listen(arg["freq"], arg["mode"], arg["bw"])
                     self.state = "listen"
+            elif name == "tune":
+                self._fine_tune(int(arg))
             elif name == "scan":
                 self.want_scan = True
                 self._retry_quiet = False
@@ -629,7 +702,17 @@ class Engine(threading.Thread):
             elif name == "reload":
                 self._load_aliases()
                 self.plan_dirty = True
-                if self.sdr is not None:
+                old_type = self.model_info["type"]
+                if self._refresh_model() and self.sdr is not None:
+                    # altro ricevitore o altro campionamento: si chiude e si riapre con il profilo nuovo
+                    was_scan = self.state in ("scan", "paused") or self.want_scan
+                    self._go_idle()
+                    self._close()
+                    if self.model_info["type"] != old_type:
+                        self.ev.emit({"t": "info", "msg": f"Ricevitore: {self.model_info['label']}"})
+                    if was_scan:
+                        self.want_scan = True
+                elif self.sdr is not None:
                     self._apply_device()
             elif name == "doppler":
                 if self.chain is not None and self.state == "listen":
@@ -685,6 +768,11 @@ class Engine(threading.Thread):
         finish = self._suspend()
         if not self._open():
             self.ev.emit({"t": "iq", "phase": "error", "msg": "Chiavetta non disponibile."})
+            finish()
+            return
+        if not hasattr(self.sdr, "read_bytes"):
+            self.ev.emit({"t": "iq", "phase": "error",
+                          "msg": f"La registrazione IQ per ora funziona solo con le RTL-SDR, non con {self.model_info['label']}."})
             finish()
             return
         f, rate, secs = int(a["freq"]), int(a["rate"]), float(a["seconds"])
@@ -757,9 +845,9 @@ class Engine(threading.Thread):
         f, bw = int(a["freq"]), float(a.get("bw", 12500))
         timeout = float(a.get("timeout", 60))
         off = 60000
-        self._set_fs(SDR_LISTEN_FS)
+        self._set_fs(self.listen_fs)
         self.sdr.center_freq = f + off
-        self._read(16384 * LISTEN_PRE_D)
+        self._read(self._nin(16384))
         self.state = "calib"
         self._emit_status(force=True)
         n = 61440                                   # 0,256 s, risoluzione 3,9 Hz
@@ -776,7 +864,7 @@ class Engine(threading.Thread):
                     break
             except queue.Empty:
                 pass
-            x = self._read((n + 64) * LISTEN_PRE_D)
+            x = self._read(self._nin(n + 64))
             if x is None:
                 break
             x = self._new_pre().process(x)[64:]          # senza il transitorio iniziale del filtro
@@ -815,14 +903,15 @@ class Engine(threading.Thread):
     # saturazione e crea copie false su altre frequenze (intermodulazione). Si cerca il guadagno più alto che
     # lascia margine: nessun campione a fondo scala e il picco del segnale sotto l'80% della scala, sulle
     # sintonie dove arrivano i segnali più forti (finestre della scansione e frequenza d'ascolto).
-    def _gain_probe(self, center, fs=2_048_000, reads=3):
+    def _gain_probe(self, center, fs=None, reads=3):
+        fs = fs or self.scan_fs
         self._set_fs(fs)
         self.sdr.center_freq = int(center)
-        if self._read(SCAN_SETTLE) is None:
+        if self._read(self.scan_settle) is None:
             return None
         xs = []
         for _ in range(reads):
-            x = self._read(SCAN_BLOCK)
+            x = self._read(self.scan_block)
             if x is None:
                 return None
             xs.append(x)
@@ -911,16 +1000,16 @@ class Engine(threading.Thread):
     # chiavetta (2 MS/s, come la scansione), senza nessuna elaborazione di Spectra.
     def _dup_level(self, f, delta, bw):
         """Livello (dBFS) e SNR del canale f con la chiavetta sintonizzata a f + delta; saturazione."""
-        fs = 2_048_000
+        fs = self.scan_fs
         self._set_fs(fs)
         self.sdr.center_freq = int(f + delta)
-        if self._read(SCAN_SETTLE) is None:
+        if self._read(self.scan_settle) is None:
             return None
-        x = self._read(SCAN_BLOCK)
+        x = self._read(self.scan_block)
         if x is None:
             return None
         clip = float(np.mean((np.abs(x.real) > 0.98) | (np.abs(x.imag) > 0.98)))
-        p = dsp.patch_dc(dsp.psd_segments(x, SCAN_NFFT, SCAN_SEGS).mean(axis=0))
+        p = dsp.patch_dc(dsp.psd_segments(x, self.scan_nfft, SCAN_SEGS).mean(axis=0))
         floor = dsp.noise_floor(p)
         snr = float(dsp.channels_snr(p, fs, [-delta], bw, floor)[0])
         lvl = float(dsp.channel_dbfs(p, fs, -delta, bw))
@@ -930,11 +1019,11 @@ class Engine(threading.Thread):
         """Livello e SNR del canale f esattamente come in ascolto: 960 kS/s, sintonia a f + 60 kHz,
         filtro e decimazione di Spectra a 240 kS/s."""
         off = int(self.cfg.section("device").get("offset_hz", 60000))
-        self._set_fs(SDR_LISTEN_FS)
+        self._set_fs(self.listen_fs)
         self.sdr.center_freq = int(f + off)
         if self._read(16384) is None:
             return None
-        x = self._read((LISTEN_BLOCK + 64) * LISTEN_PRE_D)
+        x = self._read(self._nin(LISTEN_BLOCK + 64))
         if x is None:
             return None
         y = self._new_pre().process(x)[64:]
@@ -1100,7 +1189,7 @@ class Engine(threading.Thread):
         self.state = "dabscan"
         self._emit_status(force=True)
         names = [c for c in DAB_CHANNELS if not c.endswith("N")]
-        self._set_fs(2_048_000)
+        self._set_fs(self.scan_fs)
         levels = {}
         for i, ch in enumerate(names):
             if self._cancel_requested(("dab_cancel", "stop", "scan", "listen", "acars_start")):
@@ -1108,16 +1197,16 @@ class Engine(threading.Thread):
                 finish()
                 return
             self.sdr.center_freq = int(DAB_CHANNELS[ch] * 1e6)
-            if self._read(SCAN_SETTLE) is None:
+            if self._read(self.scan_settle) is None:
                 finish()
                 return
-            x = self._read(SCAN_BLOCK)
+            x = self._read(self.scan_block)
             if x is None:
                 finish()
                 return
-            p = dsp.patch_dc(dsp.psd(x, SCAN_NFFT))
-            k = SCAN_NFFT // 2
-            half = int(700_000 / (2_048_000 / SCAN_NFFT))
+            p = dsp.patch_dc(dsp.psd(x, self.scan_nfft))
+            k = self.scan_nfft // 2
+            half = int(700_000 / (self.scan_fs / self.scan_nfft))
             levels[ch] = float(10 * np.log10(np.mean(p[k - half:k + half])))
             self.ev.emit({"t": "dab_scan", "phase": "power", "channel": ch, "i": i + 1, "n": len(names)})
         floor = float(np.percentile(list(levels.values()), 25))
@@ -1231,7 +1320,7 @@ class Engine(threading.Thread):
     # --- ascolto ------------------------------------------------------------
     def _setup_listen(self, freq, mode, bw):
         off = int(self.cfg.section("device").get("offset_hz", 60000))
-        self._set_fs(SDR_LISTEN_FS)
+        self._set_fs(self.listen_fs)
         if self.agc is not None:
             near = None
             for w in (self.plan or []):
@@ -1615,7 +1704,7 @@ class Engine(threading.Thread):
                         seen.add(f)
                         chans.append(Channel(f, b["bw_khz"] * 1000, b, mute=True))
         chans.sort(key=lambda c: c.freq)
-        fs = int(cfg["scan"]["sample_rate"])
+        fs = self.scan_fs
         self.plan = build_windows(chans, fs)
         self.plan_fs = fs
         self.win = 0
@@ -1645,9 +1734,9 @@ class Engine(threading.Thread):
         if self.agc is not None:
             self._set_gain(self.agc.gain(wc))
         self.sdr.center_freq = wc
-        if self._read(SCAN_SETTLE) is None:
+        if self._read(self.scan_settle) is None:
             return
-        x = self._read(SCAN_BLOCK)
+        x = self._read(self.scan_block)
         if x is None:
             return
         if self._note_clip(x, wc) and self.agc is not None:
@@ -1655,7 +1744,7 @@ class Engine(threading.Thread):
             # qui; il guadagno è già stato abbassato e la finestra si rimisura subito
             return
         now = time.time()
-        segs = dsp.psd_segments(x, SCAN_NFFT, SCAN_SEGS)
+        segs = dsp.psd_segments(x, self.scan_nfft, SCAN_SEGS)
         p = dsp.patch_dc(segs.mean(axis=0))
         floor = dsp.noise_floor(p)
         peak = [ch.bank.get("mode") in PEAK_MODES for ch in chans]
@@ -1759,12 +1848,12 @@ class Engine(threading.Thread):
 
     def _measure(self, fs, offs, bws, peak):
         """Una lettura di scansione: SNR dei canali (media sui 48 ms e pezzo da 8 ms più forte)."""
-        if self._read(SCAN_SETTLE) is None:
+        if self._read(self.scan_settle) is None:
             return None
-        x = self._read(SCAN_BLOCK)
+        x = self._read(self.scan_block)
         if x is None:
             return None
-        segs = dsp.psd_segments(x, SCAN_NFFT, SCAN_SEGS)
+        segs = dsp.psd_segments(x, self.scan_nfft, SCAN_SEGS)
         p = dsp.patch_dc(segs.mean(axis=0))
         floor = dsp.noise_floor(p)
         snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=peak)
@@ -1962,7 +2051,7 @@ class Engine(threading.Thread):
         if (not ch.bank.get("prio") and not h.get("paused") and self._prio_due(now)
                 and (scfg.get("priority_in_hold") or now - h["last"] >= 0.8)):
             # a squelch chiuso (tra un passaggio e l'altro) il controllo non si sente
-            hit = self._prio_probe(int(scfg["sample_rate"]), exclude=ch.freq)
+            hit = self._prio_probe(self.scan_fs, exclude=ch.freq)
             if hit:
                 self._end_hold()
                 self._start_prio_hold(*hit)
@@ -2010,16 +2099,16 @@ class Engine(threading.Thread):
             if self.agc is not None:
                 self._set_gain(self.agc.gain(("P", wc)))
             self.sdr.center_freq = wc
-            if self._read(SCAN_SETTLE) is None:
+            if self._read(self.scan_settle) is None:
                 return None
-            x = self._read(SCAN_BLOCK)
+            x = self._read(self.scan_block)
             if x is None:
                 return None
             if self.agc is not None:
                 g, bad = self.agc.update(("P", wc), *self._levels(x), up_after=3)
                 if bad:
                     continue            # saturata: si riprova al prossimo controllo col guadagno più basso
-            p = dsp.patch_dc(dsp.psd(x, SCAN_NFFT))
+            p = dsp.patch_dc(dsp.psd(x, self.scan_nfft))
             floor = dsp.noise_floor(p)
             snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=[c.bank["mode"] in PEAK_MODES for c in wch])
             for c, snr in zip(wch, snrs):
@@ -2029,12 +2118,59 @@ class Engine(threading.Thread):
                     best = (snr, c)
         return best
 
+    TUNE_EDGE = 100_000         # il filtro d'ingresso dell'ascolto lascia passare ±100 kHz dal centro
+
+    def tune_range(self):
+        """Frequenze raggiungibili con la sintonia fine senza muovere la chiavetta (None se non in ascolto)."""
+        c = self.chain
+        if c is None or self.state != "listen":
+            return None
+        center = c.freq + c.offset
+        half = self.TUNE_EDGE - c.bw / 2
+        return int(center - half), int(center + half)
+
+    def _fine_tune(self, freq):
+        """Cursore di sintonia: dentro la banda già ricevuta cambia frequenza spostando solo il mixer digitale
+        (nessuna risintonia della chiavetta, nessun buco nell'audio). Fuori banda risintonizza la chiavetta."""
+        c = self.chain
+        if c is None or self.state != "listen" or freq == c.freq:
+            return
+        now = time.time()
+        if c.fm_call:                       # la trasmissione in corso resta sulla frequenza dov'era
+            self._finish_call(c.fm_call, c.freq, fm=True)
+            c.fm_call = None
+        self._process_calls(now)
+        center = c.freq + c.offset
+        rng = self.tune_range()
+        # RTL-SDR: al centro della banda c'è il picco della componente continua (il motivo dell'offset di
+        # sintonia); un canale che ci cadrebbe sopra si ascolta risintonizzando la chiavetta
+        dc_hit = self.model_info["driver"] == "rtl" and abs(center - freq) < c.bw / 2 + 5_000
+        if rng and rng[0] <= freq <= rng[1] and not dc_hit:
+            c.offset = center - freq
+        else:
+            c.offset = int(self.cfg.section("device").get("offset_hz", 60000))
+            if self.agc is not None:
+                self._set_gain(self.agc.gain(("L", freq), near=("L", c.freq)))
+            self.sdr.center_freq = freq + c.offset
+            self._async_flush()
+        if self.agc is not None and ("L", freq) not in self.agc.idx and ("L", c.freq) in self.agc.idx:
+            self.agc.idx[("L", freq)] = self.agc.idx[("L", c.freq)]
+        c.freq = freq
+        c.afc_n = 0
+        afc = 0.0
+        if self._afc_on(c) and self.afc_ppm is not None:
+            lim = min(float(self.cfg.section("listen").get("afc_max_khz", 7.5)) * 1000, 0.35 * c.bw)
+            afc = max(-lim, min(lim, self.afc_ppm * freq * 1e-6))
+        c.set_afc(afc)                      # rifà anche lo spostamento del mixer con il nuovo offset
+        c.open_time = 0.0
+        self._emit_status(force=True)
+
     def _listen_retune(self):
         """Dopo un controllo delle prioritarie torna alla frequenza che si stava ascoltando."""
         c = self.chain
         if c is None or self.sdr is None:
             return
-        self._set_fs(SDR_LISTEN_FS)
+        self._set_fs(self.listen_fs)
         if self.agc is not None:
             self._set_gain(self.agc.gain(("L", c.freq)))
         self.sdr.center_freq = c.freq + c.offset
@@ -2072,7 +2208,7 @@ class Engine(threading.Thread):
         if not force and now - self._last_status < 0.2:
             return
         self._last_status = now
-        s = {"t": "status", "state": self.state, "sweeps": self.sweep_count,
+        s = {"t": "status", "state": self.state, "sweeps": self.sweep_count, "receiver": self.model_info["label"],
              "device": self.sdr is not None, "sim": self.sim,
              "autoscan": bool(self.cfg.section("general").get("autoscan")),
              "waiting": self.want_scan and self.state == "idle"}
@@ -2113,8 +2249,9 @@ class Engine(threading.Thread):
         s["skipped"] = sorted(f for f, t in self.temp_skip.items() if t > now)
         if self.state in ("listen", "hold", "scan", "memscan", "paused"):
             s["clip_pct"] = round(100.0 * self._clip_now(), 2)
-            s["gain"] = (f"auto {self._cur_gain:g} dB" if self.agc is not None and self._cur_gain is not None
-                         else self.cfg.section("device").get("gain", "auto"))
+            lbl = devices.gain_label(self.model_info["type"], self._cur_gain)
+            s["gain"] = (f"auto {lbl}" if self.agc is not None and self._cur_gain is not None
+                         else lbl if self._cur_gain is not None else self.cfg.section("device").get("gain", "auto"))
             if self.agc is not None:
                 # col guadagno automatico la saturazione conta solo se c'è anche al guadagno più basso
                 s["agc_floor"] = self._cur_gain is not None and self._cur_gain <= self.agc.g[0] + 0.05

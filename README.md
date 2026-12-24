@@ -1,7 +1,7 @@
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.28, creato da IW0FZP.
+tablet o telefono). Versione 7.29, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -9,6 +9,10 @@ tablet o telefono). Versione 7.28, creato da IW0FZP.
 
 - **Ascolto** in FM, AM (aeronautica), CW, DMR, D-STAR, NXDN, YSF e AUTO, con l'audio direttamente nel browser
   e un flusso MP3 per VLC e app radio.
+- **Tre ricevitori**: RTL-SDR generica (V2), RTL-SDR Blog V3 (TCXO, bias-tee) e Airspy Mini (12 bit, 3 o 6 MS/s,
+  guadagno sul profilo di linearità), scelti nelle Impostazioni, ognuno con il suo profilo di configurazione.
+- **Cursore di sintonia** sotto lo spettro: in ascolto si cambia frequenza dentro la banda ricevuta senza buchi
+  nell'audio.
 - **Scanner a banchi** (intervalli con passo o elenchi di frequenze), con memorie prioritarie, esclusioni e
   conferma con la decodifica nei banchi digitali: un segnale entra nel registro solo se è reale.
 - **Registro** delle attività, raggruppabile per frequenza, con TG, ID, slot e nominativi; esportazione CSV.
@@ -24,7 +28,8 @@ tablet o telefono). Versione 7.28, creato da IW0FZP.
 ## Cosa serve
 
 - Raspberry Pi 4 (basta quello da 1 GB) con Raspberry Pi OS Lite 64 bit (Trixie o Bookworm).
-- Una chiavetta RTL-SDR (R820T/R828D; consigliata la RTL-SDR Blog V3 o V4) e un'antenna adatta alle bande.
+- Un ricevitore tra RTL-SDR generica (V2), RTL-SDR Blog V3 e Airspy Mini (si sceglie nelle Impostazioni; ognuno
+  ha il suo profilo) e un'antenna adatta alle bande.
 - Facoltativa: una chiavetta USB per dati e backup (etichetta SPECTRA).
 
 ## Installazione rapida

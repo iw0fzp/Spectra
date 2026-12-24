@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.28, creato da IW0FZP.
+tablet o telefono). Versione 7.29, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -17,6 +17,10 @@ tablet o telefono). Versione 7.28, creato da IW0FZP.
 
 - **Ascolto** in FM, AM (aeronautica), CW, DMR, D-STAR, NXDN, YSF e AUTO, con l'audio direttamente nel browser
   e un flusso MP3 per VLC e app radio.
+- **Tre ricevitori**: RTL-SDR generica (V2), RTL-SDR Blog V3 (TCXO, bias-tee) e Airspy Mini (12 bit, 3 o 6 MS/s,
+  guadagno sul profilo di linearità), scelti nelle Impostazioni, ognuno con il suo profilo di configurazione.
+- **Cursore di sintonia** sotto lo spettro: in ascolto si cambia frequenza dentro la banda ricevuta senza buchi
+  nell'audio.
 - **Scanner a banchi** (intervalli con passo o elenchi di frequenze), con memorie prioritarie, esclusioni e
   conferma con la decodifica nei banchi digitali: un segnale entra nel registro solo se è reale.
 - **Registro** delle attività, raggruppabile per frequenza, con TG, ID, slot e nominativi; esportazione CSV.
@@ -32,7 +36,8 @@ tablet o telefono). Versione 7.28, creato da IW0FZP.
 ## Cosa serve
 
 - Raspberry Pi 4 (basta quello da 1 GB) con Raspberry Pi OS Lite 64 bit (Trixie o Bookworm).
-- Una chiavetta RTL-SDR (R820T/R828D; consigliata la RTL-SDR Blog V3 o V4) e un'antenna adatta alle bande.
+- Un ricevitore tra RTL-SDR generica (V2), RTL-SDR Blog V3 e Airspy Mini (si sceglie nelle Impostazioni; ognuno
+  ha il suo profilo) e un'antenna adatta alle bande.
 - Facoltativa: una chiavetta USB per dati e backup (etichetta SPECTRA).
 
 ## Installazione rapida
@@ -538,6 +543,10 @@ Per l'installazione rapida e i crediti vedi il [README](README.md); per le novit
 - Scanner a banchi con conferma dei segnali digitali, memorie prioritarie ed esclusioni.
 - Registro di tutte le trasmissioni, con talkgroup, ID, nominativi e testo del CW.
 - ACARS, DAB e DAB+, ADS-B, satelliti radioamatoriali con correzione Doppler, APRS e radiosonde.
+- Tre ricevitori supportati, ognuno con il suo profilo di impostazioni: RTL-SDR generica (V2), RTL-SDR Blog V3,
+  Airspy Mini (capitolo 17).
+- Cursore di sintonia sotto lo spettro: in ascolto si cambia frequenza dentro la banda mostrata senza buchi
+  nell'audio (capitolo 5).
 - Strumenti per la qualità della ricezione: avviso di saturazione, ricerca del guadagno giusto, verifica dei
   segnali doppi, calibrazione PPM.
 
@@ -576,8 +585,13 @@ Per l'installazione rapida e i crediti vedi il [README](README.md); per le novit
 - Raspberry Pi 4 (basta quello da 1 GB) con alimentatore ufficiale da 3 A: un alimentatore debole è la causa più
   comune della chiavetta che si stacca da sola.
 - Scheda microSD da almeno 16 GB con Raspberry Pi OS Lite 64 bit (Trixie o Bookworm).
-- Chiavetta RTL-SDR con sintonizzatore R820T o R828D. Le RTL-SDR Blog V3 e V4 hanno un oscillatore stabile
-  (TCXO) e non richiedono correzioni di frequenza; le chiavette generiche funzionano ma vanno calibrate.
+- Un ricevitore tra questi (si sceglie in Impostazioni, capitolo 17):
+  - **RTL-SDR generica (V2)**, con sintonizzatore R820T: funziona, ma va calibrata con la correzione PPM;
+  - **RTL-SDR Blog V3**: oscillatore stabile (TCXO), nessuna correzione di frequenza, bias-tee per un
+    preamplificatore d'antenna;
+  - **Airspy Mini**: convertitore a 12 bit (molta più dinamica prima della saturazione), oscillatore stabile,
+    campionamento a 3 o 6 MS/s. Con l'Airspy non sono disponibili ACARS, DAB, ADS-B, radiosonde e la
+    registrazione IQ, che usano programmi o formati delle sole RTL-SDR.
 - Un'antenna adatta alle bande che vuoi ascoltare. L'antennina in dotazione basta per le prove.
 - Facoltativa ma consigliata: una chiavetta USB da 16-32 GB per registro, audio e backup.
 
@@ -677,6 +691,14 @@ chiavetta: mentre sono attivi, ascolto e scansione si fermano e ripartono quando
 - **Banda**: 6,25 kHz (NXDN48, dPMR), 8 kHz (AM aeronautica), 12,5 kHz (FM stretta, DMR, D-STAR), 25 kHz
   (FM larga).
 - **−25k −12,5k +12,5k +25k** spostano la frequenza di un canale.
+- **Cursore di sintonia**: sotto lo spettro, sopra la riga «In ascolto · … MHz · fondo · picco», c'è un cursore
+  allineato al grafico. Trascinandolo la frequenza d'ascolto si sposta avanti e indietro dentro la banda mostrata
+  (passi di 1,25 kHz; con le frecce della tastiera passo per passo), e la frequenza grande in alto la segue.
+  Il ricevitore resta fermo: cambia solo la sintonia digitale, quindi l'audio non si interrompe. Il cursore
+  arriva fino a 100 kHz dal centro della banda, dove arriva il filtro d'ingresso. Con le RTL-SDR, se il canale
+  finirebbe sul centro esatto della banda (dove la chiavetta ha un disturbo fisso), Spectra risintonizza la
+  chiavetta e la banda mostrata si sposta. Anche un clic sullo spettro, dentro la banda, sintonizza allo stesso
+  modo. La frequenza scritta nel campo resta quella di partenza.
 - **★ Memorizza** salva frequenza, modo, banda, squelch e slot in una memoria.
 
 **Testo del CW.** In modo CW, sotto la frequenza compare una riga con il testo decodificato, la velocità in
@@ -873,11 +895,27 @@ non viene decodificato.
 
 ## 17. Impostazioni
 
+**Ricevitore.** In cima alle Impostazioni si sceglie il ricevitore collegato: **RTL-SDR generica (V2)**,
+**RTL-SDR Blog V3** o **Airspy Mini**. Sotto compare una breve descrizione del modello. Ogni ricevitore ha il suo
+**profilo**: guadagno, guadagno automatico massimo, correzione PPM, bias-tee, campionamento, offset di sintonia e
+taratura dell'S-meter. Cambiando ricevitore Spectra salva il profilo di quello in uso e carica quello del nuovo
+(la prima volta con valori adatti al modello: per esempio PPM 0 per V3 e Airspy, che hanno l'oscillatore
+compensato); ascolto e scansione si fermano e il ricevitore viene riaperto. Tornando a un modello si ritrovano
+le sue impostazioni.
+
+- **Bias-tee** (V3 e Airspy): manda tensione sul cavo d'antenna per alimentare un preamplificatore. Attivalo
+  solo se il preamplificatore c'è.
+- **Campionamento in scansione** (Airspy): 3 MS/s o 6 MS/s. A 6 MS/s ogni sintonia copre circa 4,5 MHz invece di
+  2,2 e una passata dello scanner dura circa la metà, ma il Raspberry lavora di più. Con le RTL-SDR il
+  campionamento si regola nelle impostazioni avanzate (2,048 MS/s di base).
+
 **Impostazioni principali**
 
 - **Guadagno**: «auto» (consigliato) oppure un valore fisso in dB. Con «auto» il guadagno lo regola Spectra,
   sintonia per sintonia: il più alto che non porta la chiavetta a fondo scala (capitolo 21). **Guadagno automatico
-  massimo** ne fissa il tetto (40,2 dB di base). Con un guadagno fisso, **Trova il guadagno giusto** prova i
+  massimo** ne fissa il tetto (40,2 dB di base con le RTL-SDR). Con l'Airspy il guadagno segue il profilo di
+  linearità consigliato dal costruttore (LNA, mixer e VGA insieme, 22 passi): è espresso in dB approssimati, 2 per
+  passo, con 34 (passo 17) come tetto di base; in testata compare il passo in uso. Con un guadagno fisso, **Trova il guadagno giusto** prova i
   guadagni dal più alto in giù sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti,
   e propone il più alto senza saturazione; **Applica** lo imposta.
 - **Correzione PPM**: errore di frequenza della chiavetta.
@@ -1007,6 +1045,7 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 | Lo scanner si ferma su canali vuoti | Metti il guadagno su «auto», alza la soglia, escludi i birdie; nei banchi AUTO attiva «Solo digitali confermati». |
 | «Non sicura» nel browser | Installa il certificato (Impostazioni → Connessione sicura). |
 | Password dimenticata | Da SSH: `sudo rm ~/spectra/data/accesso.json && sudo systemctl restart spectra` |
+| Airspy: «libreria dell'Airspy non installata» o «Airspy non trovato» | Se hai aggiornato con il pulsante, da SSH: `sudo apt install libairspy0 airspy`, poi `sudo systemctl restart spectra`. Con `airspy_info` controlli che il Raspberry lo veda; se lo vede solo da root, rifai l'installazione (aggiunge i permessi USB). |
 | Spectra non si apre | Prova http://spectra.local:8080 o l'indirizzo IP; da SSH `sudo systemctl status spectra`. |
 
 ## 23. Comandi utili da SSH
@@ -1040,6 +1079,25 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Scelta del ricevitore e profili, cursore di sintonia (v7.29): in cima alle Impostazioni si sceglie il
+ricevitore: RTL-SDR generica (V2), RTL-SDR Blog V3 o Airspy Mini. Ogni modello ha il suo profilo (guadagno,
+guadagno automatico massimo, correzione PPM, bias-tee, campionamento, offset, taratura dell'S-meter): cambiando
+ricevitore il profilo di quello in uso viene salvato e quello del nuovo caricato, con valori iniziali adatti al
+modello. V3 e Airspy: comando del bias-tee. Airspy Mini: driver diretto sulla libreria ufficiale libairspy (nessun
+modulo da compilare), campionamento a 3 o 6 MS/s, campioni a 12 bit, guadagno sul profilo di linearità del
+costruttore gestito dal guadagno automatico di Spectra; dopo ogni cambio di frequenza vengono scartati i campioni
+ancora in viaggio sull'USB, così nessun segnale della frequenza precedente viene attribuito a quella nuova. La
+scansione e l'ascolto ricavano campionamenti e blocchi dal ricevitore scelto (con le RTL-SDR restano quelli di
+prima); in ascolto con l'Airspy un ricampionatore polifase porta i 3 MS/s a 240 kS/s con i ripiegamenti attenuati
+di 65 dB. Con l'Airspy la decodifica DMR risulta uguale a quella delle RTL-SDR e a 6 MS/s una passata dello
+scanner dura circa la metà. ACARS, DAB, ADS-B, radiosonde e registrazione IQ restano per ora solo con le RTL-SDR.
+L'installazione aggiunge libairspy e i permessi USB dell'Airspy. Nuovo cursore di sintonia sotto lo spettro: in
+ascolto sposta la frequenza dentro la banda già ricevuta cambiando solo la sintonia digitale, senza risintonizzare
+il ricevitore e senza buchi nell'audio; lo stesso vale per il clic sullo spettro. Corretto un blocco dello scanner:
+con un segnale tanto forte da saturare la chiavetta anche al guadagno minimo, la stessa finestra veniva rimisurata
+all'infinito; ora la scansione prosegue e resta l'avviso di saturazione. Il simulatore riproduce ogni modello di
+ricevitore e le letture della RTL-SDR come la chiavetta vera (8 bit, fondo scala).
 
 Tolta l'impronta dei trasmettitori (v7.28): la funzione introdotta nella 7.27 è stata eliminata e il programma
 torna come nella 7.26. All'avvio viene cancellato l'archivio dei trasmettitori che la 7.27 aveva creato; il
@@ -1959,6 +2017,12 @@ echo "==> Pacchetti di sistema"
 apt-get update
 apt-get install -y python3-venv python3-pip python3-numpy rtl-sdr librtlsdr-dev git avahi-daemon lame
 apt-get install -y direwolf || echo "ATTENZIONE: direwolf non installato, niente APRS"
+# Airspy Mini: libreria ufficiale (Spectra la usa direttamente) e programmi di prova (airspy_info)
+apt-get install -y libairspy0 airspy || echo "ATTENZIONE: libairspy non installata, l'Airspy Mini non funzionerà"
+# permessi USB dell'Airspy per il gruppo plugdev (l'utente di Spectra ne fa parte)
+cat > /etc/udev/rules.d/52-spectra-airspy.rules <<EOF
+ATTR{idVendor}=="1d50", ATTR{idProduct}=="60a1", MODE="660", GROUP="plugdev"
+EOF
 if [ $BUILD_DSD -eq 1 ]; then
   apt-get install -y cmake make build-essential wget libpulse-dev libsndfile1-dev \
     libfftw3-dev liblapack-dev libusb-1.0-0-dev libncurses-dev libcodec2-dev || \
@@ -2346,7 +2410,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.28"
+__version__ = "7.29"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -2371,7 +2435,10 @@ DEFAULT = {
         "autoscan": False,       # all'avvio di Spectra (anche dopo riavvio) parte la scansione
     },
     "device": {
+        "type": "rtl_generic",   # ricevitore: rtl_generic (RTL-SDR generica, V2), rtl_v3 (RTL-SDR Blog V3), airspy_mini
         "index": 0,
+        "bias_tee": False,       # alimentazione di un preamplificatore d'antenna (V3 e Airspy)
+        "sample_rate": 2048000,  # Airspy: campionamento in scansione (3 o 6 MS/s); con le RTL-SDR vale scan.sample_rate
         "gain": "auto",          # "auto" (guadagno gestito da Spectra, sintonia per sintonia) oppure dB fissi
         "agc_max_db": 40.2,      # guadagno automatico: valore massimo (più in alto crescono i disturbi)
         "ppm": 0,                # correzione frequenza del quarzo
@@ -2455,6 +2522,8 @@ DEFAULT = {
         "sondehub": False,       # invio dei dati alla rete SondeHub (facoltativo)
         "share_position": False,
     },
+    # profili salvati degli altri ricevitori (quello in uso sta in "device")
+    "device_profiles": {"rtl_generic": {}, "rtl_v3": {}, "airspy_mini": {}},
     "memscan": {
         "dwell_s": 30.0,         # sosta massima su una memoria con segnale (0 = finché dura)
         "resume_s": 3.0,         # silenzio dopo il segnale prima di passare alla memoria successiva
@@ -2850,6 +2919,91 @@ class PolyDecimator:
         return y[: len(x) // D].astype(np.complex64)
 
 
+class FastDecimator:
+    """FIR con decimazione per numeri interi, con stato: y[k] = somma h[t] * x[D*k - t].
+    Calcolato come somma di prodotti su viste a passo D (nessuna copia, nessuna convoluzione complessa):
+    con pochi coefficienti è molto più veloce di PolyDecimator. Accetta blocchi di lunghezza qualsiasi."""
+
+    def __init__(self, taps, decim):
+        self.h = np.asarray(taps, np.float32)
+        self.D = int(decim)
+        self.state = np.zeros(len(self.h) - 1, np.complex64)
+        self.skip = 0                       # campioni da saltare all'inizio del prossimo blocco
+
+    def process(self, x):
+        T, D = len(self.h), self.D
+        buf = np.concatenate((self.state, np.asarray(x, np.complex64)))
+        first = T - 1 + self.skip           # in buf: indice del campione d'ingresso della prima uscita
+        n = 0 if first >= len(buf) else (len(buf) - 1 - first) // D + 1
+        y = np.zeros(n, np.complex64)
+        if n:
+            tmp = np.empty(n, np.complex64)
+            for t in range(T):
+                a = first - t
+                np.multiply(buf[a:a + D * (n - 1) + 1:D], self.h[t], out=tmp)
+                y += tmp
+        nxt = first + D * n                 # indice in buf della prossima uscita
+        self.skip = nxt - len(buf)
+        self.state = buf[len(buf) - (T - 1):] if T > 1 else np.zeros(0, np.complex64)
+        return y
+
+
+class RationalResampler:
+    """Ricampionamento razionale L/M con stato (polifase): uscita = ingresso * L / M, filtro alla frequenza
+    intermedia ingresso * L. Le uscite di indice q*L + r usano tutte la stessa fase del filtro e campioni
+    d'ingresso a passo M: ognuna delle L serie è un decimatore per M, calcolato come FastDecimator."""
+
+    def __init__(self, taps, up, down):
+        self.L, self.M = int(up), int(down)
+        L = self.L
+        K = -(-len(taps) // L)
+        h = np.zeros(K * L, np.float32)
+        h[:len(taps)] = np.asarray(taps, np.float32) * L       # guadagno L: compensa gli zeri inseriti
+        self.ph = [h[p::L].copy() for p in range(L)]           # fase p: h[p + L*j] su x[i - j]
+        self.K = K
+        self.state = np.zeros(K - 1, np.complex64)
+        self.t = 0          # posizione della prossima uscita, in unità di ingresso*L, dall'inizio del blocco
+
+    def process(self, x):
+        L, M, K = self.L, self.M, self.K
+        x = np.asarray(x, np.complex64)
+        buf = np.concatenate((self.state, x))
+        n_in = len(x)
+        n_out = max(0, -(-(n_in * L - self.t) // M))
+        y = np.empty(n_out, np.complex64)
+        for r in range(min(L, n_out)):
+            tt = self.t + M * r
+            p, i0 = tt % L, tt // L                 # fase e campione d'ingresso della prima uscita della serie
+            nr = len(range(r, n_out, L))
+            step = M                                # tra due uscite della serie: M*L in unità L, cioè M campioni
+            hp = self.ph[p]
+            acc = np.zeros(nr, np.complex64)
+            tmp = np.empty(nr, np.complex64)
+            for j in range(K):
+                a = i0 + K - 1 - j                  # x[i0 - j] in buf
+                np.multiply(buf[a:a + step * (nr - 1) + 1:step], hp[j], out=tmp)
+                acc += tmp
+            y[r::L] = acc
+        if n_out:
+            self.t = self.t + M * n_out - n_in * L
+        else:
+            self.t -= n_in * L
+        self.state = buf[len(buf) - (K - 1):] if K > 1 else np.zeros(0, np.complex64)
+        return y
+
+
+class Cascade:
+    """Più stadi uno dopo l'altro (decimatori, ricampionatori)."""
+
+    def __init__(self, *stages):
+        self.stages = stages
+
+    def process(self, x):
+        for s in self.stages:
+            x = s.process(x)
+        return x
+
+
 class Mixer:
     """Traslazione in frequenza con fase continua tra i blocchi."""
 
@@ -3159,8 +3313,14 @@ DAB = [(227_360_000, 2.0)]
 class SimSDR:
     valid_gains_db = [0.0, 9.0, 19.7, 29.7, 38.6, 49.6]
 
-    def __init__(self):
-        self.sample_rate = 2_048_000
+    def __init__(self, model="rtl_generic"):
+        self.model = model
+        self.airspy = model == "airspy_mini"
+        if self.airspy:
+            # come devices.AirspyDevice: guadagno a passi di linearità (2 dB l'uno), I/Q già complessi a 12 bit
+            self.valid_gains_db = [round(k * 2.0, 1) for k in range(22)]
+            self.raw_is_iq = True
+        self.sample_rate = 3_000_000 if self.airspy else 2_048_000
         self.center_freq = 145_000_000
         self.gain = "auto"
         self.freq_correction = 0
@@ -3174,6 +3334,13 @@ class SimSDR:
         self._aprs = None
 
     def read_samples(self, n):
+        if self.airspy:
+            return self._airspy_iq(n)
+        # come la chiavetta: stessa scala e stessa quantizzazione a 8 bit della lettura continua
+        u = np.frombuffer(self.read_bytes(2 * n), dtype=np.uint8).astype(np.float32)
+        return (((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)) / 127.5).astype(np.complex64)
+
+    def read_samples_raw(self, n):
         fs = float(self.sample_rate)
         # ritmo reale
         now = time.monotonic()
@@ -3235,9 +3402,17 @@ class SimSDR:
         self._t += n / fs
         return x.astype(np.complex64)
 
+    def _airspy_iq(self, n):
+        """Campioni come li dà l'Airspy: guadagno applicato, fondo scala ±1, quantizzati a 12 bit."""
+        g = self.gain if isinstance(self.gain, (int, float)) else 34.0
+        # rumore circa 30 dB sotto il fondo scala al passo 17, come un Airspy con antenna
+        x = self.read_samples_raw(n) * (10 ** ((float(g) - 34.0) / 20.0) / 25.0)
+        q = lambda v: np.round(np.clip(v, -1.0, 2047 / 2048) * 2048) / 2048
+        return (q(x.real) + 1j * q(x.imag)).astype(np.complex64)
+
     def read_bytes(self, nbytes):
         """Come librtlsdr: campioni I/Q interleaved a 8 bit senza segno (cu8)."""
-        x = self.read_samples(nbytes // 2) / 3.0
+        x = self.read_samples_raw(nbytes // 2) / 3.0
         iq = np.empty(len(x) * 2, dtype=np.float32)
         iq[0::2], iq[1::2] = x.real, x.imag
         return np.clip(iq * 127.5 + 127.5, 0, 255).astype(np.uint8).tobytes()
@@ -3248,10 +3423,16 @@ class SimSDR:
         self._wall = None
         try:
             while not self._cancel:
-                callback(self.read_bytes(num_bytes), context)
+                if self.airspy:
+                    callback(self._airspy_iq(65536), context)
+                else:
+                    callback(self.read_bytes(num_bytes), context)
         finally:
             self._async = False
             self._wall = None
+
+    def set_bias_tee(self, on):
+        self.bias_tee = bool(on)
 
     def cancel_read_async(self):
         self._cancel = True
@@ -5631,7 +5812,7 @@ import time
 
 import numpy as np
 
-from . import dsp
+from . import devices, dsp
 from .acars import AcarsRunner
 from .adsb import AdsbRunner
 from .dab import CHANNELS as DAB_CHANNELS, DabRunner
@@ -5759,7 +5940,9 @@ class AutoGain:
         else:
             self.calm[key] = 0
         self.idx[key] = j
-        return (self.g[j] if j != i else None), bad
+        # «lettura da rifare» solo se il guadagno è sceso davvero: al guadagno minimo la saturazione resta
+        # (segnale troppo forte anche così) e rimisurare non cambierebbe niente
+        return (self.g[j] if j != i else None), bad and j != i
 
 
 class ListenChain:
@@ -5856,6 +6039,9 @@ class Engine(threading.Thread):
         self._last_spec = 0.0
         self._last_sweep = 0.0
         self._cur_fs = None
+        self.model_info = None
+        self._refresh_model()       # ricevitore scelto e campionamenti
+        self.status["receiver"] = self.model_info["label"]
         self.iq_dir = None          # cartella delle registrazioni IQ (impostata dal server)
         self.free_mb = None
         self.want_scan = False      # la scansione deve essere attiva (anche dopo errori)
@@ -5883,22 +6069,46 @@ class Engine(threading.Thread):
     def _open(self, quiet=False):
         if self.sdr is not None:
             return True
+        dev = self.cfg.section("device")
+        self._refresh_model()
+        mi = self.model_info
         try:
             if self.sim:
                 from .sim import SimSDR
-                self.sdr = SimSDR()
+                self.sdr = SimSDR(model=mi["type"])
+            elif mi["driver"] == "airspy":
+                self.sdr = devices.AirspyDevice(sample_rate=self.scan_fs)
             else:
                 from rtlsdr import RtlSdr
-                self.sdr = RtlSdr(device_index=int(self.cfg.section("device")["index"]))
+                self.sdr = RtlSdr(device_index=int(dev["index"]))
             self._cur_fs = None
             self._applied_ppm = 0
+            self._applied_bias = None
             self._apply_device()
             return True
         except Exception as e:  # noqa: BLE001
+            if self.sdr is not None:
+                try:
+                    self.sdr.close()
+                except Exception:  # noqa: BLE001
+                    pass
             self.sdr = None
             if not quiet:
-                self._error(f"Impossibile aprire la chiavetta RTL-SDR: {e}")
+                self._error(f"Impossibile aprire il ricevitore ({mi['label']}): {e}")
             return False
+
+    def _refresh_model(self):
+        """Modello di ricevitore scelto nelle impostazioni e campionamenti che ne derivano."""
+        dev = self.cfg.section("device")
+        mi = devices.info(dev)
+        if mi["driver"] == "rtl":
+            mi["scan_fs"] = int(self.cfg.section("scan").get("sample_rate", 2_048_000))
+        changed = getattr(self, "model_info", None) is None or any(
+            self.model_info.get(k) != mi.get(k) for k in ("type", "scan_fs", "listen_fs"))
+        self.model_info = mi
+        if changed:
+            self._set_rates()
+        return changed
 
     def _close(self):
         self._async_stop()
@@ -5932,6 +6142,14 @@ class Engine(threading.Thread):
                 pass  # librtlsdr rifiuta il valore se è già impostato
             self._applied_ppm = ppm
             self.afc_ppm = None     # la stima dell'AFC valeva per la correzione precedente
+        if self.model_info.get("bias_tee"):
+            bias = bool(d.get("bias_tee", False))
+            if bias != self._applied_bias and hasattr(self.sdr, "set_bias_tee"):
+                try:
+                    self.sdr.set_bias_tee(bias)
+                    self._applied_bias = bias
+                except Exception as e:  # noqa: BLE001
+                    self._error(f"Bias-tee non comandabile: {e}")
 
     def _set_gain(self, g):
         """Guadagno fisso della chiavetta (l'AGC del sintonizzatore non si usa più)."""
@@ -5977,9 +6195,11 @@ class Engine(threading.Thread):
         self._abuf = np.empty(0, np.complex64)
         sdr = self.sdr
 
+        iq = bool(getattr(sdr, "raw_is_iq", False))     # Airspy: blocchi già complessi
+
         def cb(buf, _ctx):
             try:
-                q.put_nowait(bytes(buf))
+                q.put_nowait(buf if iq else bytes(buf))
             except queue.Full:
                 self.async_drops += 1
 
@@ -6033,9 +6253,12 @@ class Engine(threading.Thread):
                 self._go_idle()
                 self._close()
                 return None
-            u = np.frombuffer(b, dtype=np.uint8).astype(np.float32)
-            x = ((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)) * (1.0 / 127.5)
-            self._abuf = np.concatenate((self._abuf, x.astype(np.complex64)))
+            if isinstance(b, np.ndarray):
+                x = b
+            else:
+                u = np.frombuffer(b, dtype=np.uint8).astype(np.float32)
+                x = (((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)) * (1.0 / 127.5)).astype(np.complex64)
+            self._abuf = np.concatenate((self._abuf, x)) if len(self._abuf) else x
         out, self._abuf = self._abuf[:n], self._abuf[n:]
         return out
 
@@ -6065,11 +6288,34 @@ class Engine(threading.Thread):
         return self.clip_listen
 
     def _new_pre(self):
-        return dsp.PolyDecimator(dsp.lowpass(100_000, SDR_LISTEN_FS, 127), LISTEN_PRE_D)
+        """Filtro e riduzione da listen_fs a 240 kS/s. Con le RTL-SDR (960 kS/s) è lo stesso di sempre;
+        con l'Airspy (3 MS/s) due stadi: 3 MS/s -> 600 kS/s, poi 600 kS/s -> 240 kS/s (fattore 2/5)."""
+        fs = self.listen_fs
+        if fs % LISTEN_FS == 0:
+            return dsp.PolyDecimator(dsp.lowpass(100_000, fs, 127), fs // LISTEN_FS)
+        if fs == 3_000_000:
+            return dsp.Cascade(dsp.FastDecimator(dsp.lowpass(200_000, fs, 31), 5),
+                               dsp.RationalResampler(dsp.lowpass(100_000, 1_200_000, 64), 2, 5))
+        raise ValueError(f"campionamento d'ascolto non gestito: {fs}")
+
+    def _nin(self, n):
+        """Campioni da leggere alla chiavetta per averne n a 240 kS/s."""
+        return -(-n * self.listen_fs // LISTEN_FS)
+
+    def _set_rates(self):
+        """Campionamenti e blocchi della scansione secondo il ricevitore: un bin da 1 kHz, blocchi da 96 ms
+        e assestamento di 8 ms come sempre (alle RTL-SDR: 2048, 196608 e 16384 campioni)."""
+        mi = self.model_info
+        self.scan_fs = int(mi["scan_fs"])
+        self.listen_fs = int(mi["listen_fs"])
+        self.scan_nfft = self.scan_fs // 1000
+        self.scan_block = self.scan_nfft * 96
+        self.scan_settle = self.scan_nfft * 8
+        self._pre = None
 
     def _read_listen(self, n):
         """n campioni a 240 kS/s, letti a 960 kS/s e filtrati da Spectra (niente segnali ripiegati)."""
-        x = self._read_cont(n * LISTEN_PRE_D)
+        x = self._read_cont(self._nin(n))
         if x is None:
             return None
         self._note_clip(x)
@@ -6186,6 +6432,12 @@ class Engine(threading.Thread):
                 self._gain_find(arg)
             elif name == "iq_record":
                 self._iq_record(arg)
+            elif name in ("dab_start", "dab_scan", "sonde_start", "adsb_start", "acars_start") \
+                    and not self.model_info.get("external"):
+                what = {"dab_start": "DAB", "dab_scan": "DAB", "sonde_start": "Radiosonde", "adsb_start": "ADS-B",
+                        "acars_start": "ACARS"}[name]
+                self._error(f"{what}: usa un programma esterno che funziona solo con le RTL-SDR, non con "
+                            f"{self.model_info['label']}.")
             elif name == "dab_start":
                 self._start_dab(arg)
             elif name == "dab_stop":
@@ -6215,6 +6467,8 @@ class Engine(threading.Thread):
                         self._end_hold(resume=False)
                     self._setup_listen(arg["freq"], arg["mode"], arg["bw"])
                     self.state = "listen"
+            elif name == "tune":
+                self._fine_tune(int(arg))
             elif name == "scan":
                 self.want_scan = True
                 self._retry_quiet = False
@@ -6249,7 +6503,17 @@ class Engine(threading.Thread):
             elif name == "reload":
                 self._load_aliases()
                 self.plan_dirty = True
-                if self.sdr is not None:
+                old_type = self.model_info["type"]
+                if self._refresh_model() and self.sdr is not None:
+                    # altro ricevitore o altro campionamento: si chiude e si riapre con il profilo nuovo
+                    was_scan = self.state in ("scan", "paused") or self.want_scan
+                    self._go_idle()
+                    self._close()
+                    if self.model_info["type"] != old_type:
+                        self.ev.emit({"t": "info", "msg": f"Ricevitore: {self.model_info['label']}"})
+                    if was_scan:
+                        self.want_scan = True
+                elif self.sdr is not None:
                     self._apply_device()
             elif name == "doppler":
                 if self.chain is not None and self.state == "listen":
@@ -6305,6 +6569,11 @@ class Engine(threading.Thread):
         finish = self._suspend()
         if not self._open():
             self.ev.emit({"t": "iq", "phase": "error", "msg": "Chiavetta non disponibile."})
+            finish()
+            return
+        if not hasattr(self.sdr, "read_bytes"):
+            self.ev.emit({"t": "iq", "phase": "error",
+                          "msg": f"La registrazione IQ per ora funziona solo con le RTL-SDR, non con {self.model_info['label']}."})
             finish()
             return
         f, rate, secs = int(a["freq"]), int(a["rate"]), float(a["seconds"])
@@ -6377,9 +6646,9 @@ class Engine(threading.Thread):
         f, bw = int(a["freq"]), float(a.get("bw", 12500))
         timeout = float(a.get("timeout", 60))
         off = 60000
-        self._set_fs(SDR_LISTEN_FS)
+        self._set_fs(self.listen_fs)
         self.sdr.center_freq = f + off
-        self._read(16384 * LISTEN_PRE_D)
+        self._read(self._nin(16384))
         self.state = "calib"
         self._emit_status(force=True)
         n = 61440                                   # 0,256 s, risoluzione 3,9 Hz
@@ -6396,7 +6665,7 @@ class Engine(threading.Thread):
                     break
             except queue.Empty:
                 pass
-            x = self._read((n + 64) * LISTEN_PRE_D)
+            x = self._read(self._nin(n + 64))
             if x is None:
                 break
             x = self._new_pre().process(x)[64:]          # senza il transitorio iniziale del filtro
@@ -6435,14 +6704,15 @@ class Engine(threading.Thread):
     # saturazione e crea copie false su altre frequenze (intermodulazione). Si cerca il guadagno più alto che
     # lascia margine: nessun campione a fondo scala e il picco del segnale sotto l'80% della scala, sulle
     # sintonie dove arrivano i segnali più forti (finestre della scansione e frequenza d'ascolto).
-    def _gain_probe(self, center, fs=2_048_000, reads=3):
+    def _gain_probe(self, center, fs=None, reads=3):
+        fs = fs or self.scan_fs
         self._set_fs(fs)
         self.sdr.center_freq = int(center)
-        if self._read(SCAN_SETTLE) is None:
+        if self._read(self.scan_settle) is None:
             return None
         xs = []
         for _ in range(reads):
-            x = self._read(SCAN_BLOCK)
+            x = self._read(self.scan_block)
             if x is None:
                 return None
             xs.append(x)
@@ -6531,16 +6801,16 @@ class Engine(threading.Thread):
     # chiavetta (2 MS/s, come la scansione), senza nessuna elaborazione di Spectra.
     def _dup_level(self, f, delta, bw):
         """Livello (dBFS) e SNR del canale f con la chiavetta sintonizzata a f + delta; saturazione."""
-        fs = 2_048_000
+        fs = self.scan_fs
         self._set_fs(fs)
         self.sdr.center_freq = int(f + delta)
-        if self._read(SCAN_SETTLE) is None:
+        if self._read(self.scan_settle) is None:
             return None
-        x = self._read(SCAN_BLOCK)
+        x = self._read(self.scan_block)
         if x is None:
             return None
         clip = float(np.mean((np.abs(x.real) > 0.98) | (np.abs(x.imag) > 0.98)))
-        p = dsp.patch_dc(dsp.psd_segments(x, SCAN_NFFT, SCAN_SEGS).mean(axis=0))
+        p = dsp.patch_dc(dsp.psd_segments(x, self.scan_nfft, SCAN_SEGS).mean(axis=0))
         floor = dsp.noise_floor(p)
         snr = float(dsp.channels_snr(p, fs, [-delta], bw, floor)[0])
         lvl = float(dsp.channel_dbfs(p, fs, -delta, bw))
@@ -6550,11 +6820,11 @@ class Engine(threading.Thread):
         """Livello e SNR del canale f esattamente come in ascolto: 960 kS/s, sintonia a f + 60 kHz,
         filtro e decimazione di Spectra a 240 kS/s."""
         off = int(self.cfg.section("device").get("offset_hz", 60000))
-        self._set_fs(SDR_LISTEN_FS)
+        self._set_fs(self.listen_fs)
         self.sdr.center_freq = int(f + off)
         if self._read(16384) is None:
             return None
-        x = self._read((LISTEN_BLOCK + 64) * LISTEN_PRE_D)
+        x = self._read(self._nin(LISTEN_BLOCK + 64))
         if x is None:
             return None
         y = self._new_pre().process(x)[64:]
@@ -6720,7 +6990,7 @@ class Engine(threading.Thread):
         self.state = "dabscan"
         self._emit_status(force=True)
         names = [c for c in DAB_CHANNELS if not c.endswith("N")]
-        self._set_fs(2_048_000)
+        self._set_fs(self.scan_fs)
         levels = {}
         for i, ch in enumerate(names):
             if self._cancel_requested(("dab_cancel", "stop", "scan", "listen", "acars_start")):
@@ -6728,16 +6998,16 @@ class Engine(threading.Thread):
                 finish()
                 return
             self.sdr.center_freq = int(DAB_CHANNELS[ch] * 1e6)
-            if self._read(SCAN_SETTLE) is None:
+            if self._read(self.scan_settle) is None:
                 finish()
                 return
-            x = self._read(SCAN_BLOCK)
+            x = self._read(self.scan_block)
             if x is None:
                 finish()
                 return
-            p = dsp.patch_dc(dsp.psd(x, SCAN_NFFT))
-            k = SCAN_NFFT // 2
-            half = int(700_000 / (2_048_000 / SCAN_NFFT))
+            p = dsp.patch_dc(dsp.psd(x, self.scan_nfft))
+            k = self.scan_nfft // 2
+            half = int(700_000 / (self.scan_fs / self.scan_nfft))
             levels[ch] = float(10 * np.log10(np.mean(p[k - half:k + half])))
             self.ev.emit({"t": "dab_scan", "phase": "power", "channel": ch, "i": i + 1, "n": len(names)})
         floor = float(np.percentile(list(levels.values()), 25))
@@ -6851,7 +7121,7 @@ class Engine(threading.Thread):
     # --- ascolto ------------------------------------------------------------
     def _setup_listen(self, freq, mode, bw):
         off = int(self.cfg.section("device").get("offset_hz", 60000))
-        self._set_fs(SDR_LISTEN_FS)
+        self._set_fs(self.listen_fs)
         if self.agc is not None:
             near = None
             for w in (self.plan or []):
@@ -7235,7 +7505,7 @@ class Engine(threading.Thread):
                         seen.add(f)
                         chans.append(Channel(f, b["bw_khz"] * 1000, b, mute=True))
         chans.sort(key=lambda c: c.freq)
-        fs = int(cfg["scan"]["sample_rate"])
+        fs = self.scan_fs
         self.plan = build_windows(chans, fs)
         self.plan_fs = fs
         self.win = 0
@@ -7265,9 +7535,9 @@ class Engine(threading.Thread):
         if self.agc is not None:
             self._set_gain(self.agc.gain(wc))
         self.sdr.center_freq = wc
-        if self._read(SCAN_SETTLE) is None:
+        if self._read(self.scan_settle) is None:
             return
-        x = self._read(SCAN_BLOCK)
+        x = self._read(self.scan_block)
         if x is None:
             return
         if self._note_clip(x, wc) and self.agc is not None:
@@ -7275,7 +7545,7 @@ class Engine(threading.Thread):
             # qui; il guadagno è già stato abbassato e la finestra si rimisura subito
             return
         now = time.time()
-        segs = dsp.psd_segments(x, SCAN_NFFT, SCAN_SEGS)
+        segs = dsp.psd_segments(x, self.scan_nfft, SCAN_SEGS)
         p = dsp.patch_dc(segs.mean(axis=0))
         floor = dsp.noise_floor(p)
         peak = [ch.bank.get("mode") in PEAK_MODES for ch in chans]
@@ -7379,12 +7649,12 @@ class Engine(threading.Thread):
 
     def _measure(self, fs, offs, bws, peak):
         """Una lettura di scansione: SNR dei canali (media sui 48 ms e pezzo da 8 ms più forte)."""
-        if self._read(SCAN_SETTLE) is None:
+        if self._read(self.scan_settle) is None:
             return None
-        x = self._read(SCAN_BLOCK)
+        x = self._read(self.scan_block)
         if x is None:
             return None
-        segs = dsp.psd_segments(x, SCAN_NFFT, SCAN_SEGS)
+        segs = dsp.psd_segments(x, self.scan_nfft, SCAN_SEGS)
         p = dsp.patch_dc(segs.mean(axis=0))
         floor = dsp.noise_floor(p)
         snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=peak)
@@ -7582,7 +7852,7 @@ class Engine(threading.Thread):
         if (not ch.bank.get("prio") and not h.get("paused") and self._prio_due(now)
                 and (scfg.get("priority_in_hold") or now - h["last"] >= 0.8)):
             # a squelch chiuso (tra un passaggio e l'altro) il controllo non si sente
-            hit = self._prio_probe(int(scfg["sample_rate"]), exclude=ch.freq)
+            hit = self._prio_probe(self.scan_fs, exclude=ch.freq)
             if hit:
                 self._end_hold()
                 self._start_prio_hold(*hit)
@@ -7630,16 +7900,16 @@ class Engine(threading.Thread):
             if self.agc is not None:
                 self._set_gain(self.agc.gain(("P", wc)))
             self.sdr.center_freq = wc
-            if self._read(SCAN_SETTLE) is None:
+            if self._read(self.scan_settle) is None:
                 return None
-            x = self._read(SCAN_BLOCK)
+            x = self._read(self.scan_block)
             if x is None:
                 return None
             if self.agc is not None:
                 g, bad = self.agc.update(("P", wc), *self._levels(x), up_after=3)
                 if bad:
                     continue            # saturata: si riprova al prossimo controllo col guadagno più basso
-            p = dsp.patch_dc(dsp.psd(x, SCAN_NFFT))
+            p = dsp.patch_dc(dsp.psd(x, self.scan_nfft))
             floor = dsp.noise_floor(p)
             snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=[c.bank["mode"] in PEAK_MODES for c in wch])
             for c, snr in zip(wch, snrs):
@@ -7649,12 +7919,59 @@ class Engine(threading.Thread):
                     best = (snr, c)
         return best
 
+    TUNE_EDGE = 100_000         # il filtro d'ingresso dell'ascolto lascia passare ±100 kHz dal centro
+
+    def tune_range(self):
+        """Frequenze raggiungibili con la sintonia fine senza muovere la chiavetta (None se non in ascolto)."""
+        c = self.chain
+        if c is None or self.state != "listen":
+            return None
+        center = c.freq + c.offset
+        half = self.TUNE_EDGE - c.bw / 2
+        return int(center - half), int(center + half)
+
+    def _fine_tune(self, freq):
+        """Cursore di sintonia: dentro la banda già ricevuta cambia frequenza spostando solo il mixer digitale
+        (nessuna risintonia della chiavetta, nessun buco nell'audio). Fuori banda risintonizza la chiavetta."""
+        c = self.chain
+        if c is None or self.state != "listen" or freq == c.freq:
+            return
+        now = time.time()
+        if c.fm_call:                       # la trasmissione in corso resta sulla frequenza dov'era
+            self._finish_call(c.fm_call, c.freq, fm=True)
+            c.fm_call = None
+        self._process_calls(now)
+        center = c.freq + c.offset
+        rng = self.tune_range()
+        # RTL-SDR: al centro della banda c'è il picco della componente continua (il motivo dell'offset di
+        # sintonia); un canale che ci cadrebbe sopra si ascolta risintonizzando la chiavetta
+        dc_hit = self.model_info["driver"] == "rtl" and abs(center - freq) < c.bw / 2 + 5_000
+        if rng and rng[0] <= freq <= rng[1] and not dc_hit:
+            c.offset = center - freq
+        else:
+            c.offset = int(self.cfg.section("device").get("offset_hz", 60000))
+            if self.agc is not None:
+                self._set_gain(self.agc.gain(("L", freq), near=("L", c.freq)))
+            self.sdr.center_freq = freq + c.offset
+            self._async_flush()
+        if self.agc is not None and ("L", freq) not in self.agc.idx and ("L", c.freq) in self.agc.idx:
+            self.agc.idx[("L", freq)] = self.agc.idx[("L", c.freq)]
+        c.freq = freq
+        c.afc_n = 0
+        afc = 0.0
+        if self._afc_on(c) and self.afc_ppm is not None:
+            lim = min(float(self.cfg.section("listen").get("afc_max_khz", 7.5)) * 1000, 0.35 * c.bw)
+            afc = max(-lim, min(lim, self.afc_ppm * freq * 1e-6))
+        c.set_afc(afc)                      # rifà anche lo spostamento del mixer con il nuovo offset
+        c.open_time = 0.0
+        self._emit_status(force=True)
+
     def _listen_retune(self):
         """Dopo un controllo delle prioritarie torna alla frequenza che si stava ascoltando."""
         c = self.chain
         if c is None or self.sdr is None:
             return
-        self._set_fs(SDR_LISTEN_FS)
+        self._set_fs(self.listen_fs)
         if self.agc is not None:
             self._set_gain(self.agc.gain(("L", c.freq)))
         self.sdr.center_freq = c.freq + c.offset
@@ -7692,7 +8009,7 @@ class Engine(threading.Thread):
         if not force and now - self._last_status < 0.2:
             return
         self._last_status = now
-        s = {"t": "status", "state": self.state, "sweeps": self.sweep_count,
+        s = {"t": "status", "state": self.state, "sweeps": self.sweep_count, "receiver": self.model_info["label"],
              "device": self.sdr is not None, "sim": self.sim,
              "autoscan": bool(self.cfg.section("general").get("autoscan")),
              "waiting": self.want_scan and self.state == "idle"}
@@ -7733,8 +8050,9 @@ class Engine(threading.Thread):
         s["skipped"] = sorted(f for f, t in self.temp_skip.items() if t > now)
         if self.state in ("listen", "hold", "scan", "memscan", "paused"):
             s["clip_pct"] = round(100.0 * self._clip_now(), 2)
-            s["gain"] = (f"auto {self._cur_gain:g} dB" if self.agc is not None and self._cur_gain is not None
-                         else self.cfg.section("device").get("gain", "auto"))
+            lbl = devices.gain_label(self.model_info["type"], self._cur_gain)
+            s["gain"] = (f"auto {lbl}" if self.agc is not None and self._cur_gain is not None
+                         else lbl if self._cur_gain is not None else self.cfg.section("device").get("gain", "auto"))
             if self.agc is not None:
                 # col guadagno automatico la saturazione conta solo se c'è anche al guadagno più basso
                 s["agc_floor"] = self._cur_gain is not None and self._cur_gain <= self.agc.g[0] + 0.05
@@ -9721,6 +10039,347 @@ def callsign(text):
     return m.group(0) if m else None
 __SPECTRA_FINE_FILE__
 
+cat > rtlrx/devices.py <<'__SPECTRA_FINE_FILE__'
+"""Ricevitori supportati e loro profili.
+
+Ogni modello ha caratteristiche fisse (driver, campionamenti possibili, convertitore, oscillatore) e un profilo di
+configurazione proprio (guadagno, correzione PPM, bias-tee, taratura dell'S-meter...). Cambiando modello si salva
+il profilo di quello in uso e si carica quello del nuovo, così ognuno conserva le sue impostazioni.
+
+L'Airspy Mini si usa direttamente con libairspy (pacchetto libairspy0) tramite ctypes: niente moduli da compilare.
+"""
+
+import ctypes
+import ctypes.util
+import logging
+import queue
+import threading
+import time
+
+import numpy as np
+
+log = logging.getLogger("rtlrx.devices")
+
+# --- modelli ---------------------------------------------------------------------------------------------
+# scan_fs: campionamento in scansione; listen_fs: in ascolto (poi Spectra scende a 240 kS/s col suo filtro).
+# external: i programmi esterni (acarsdec, welle-cli, readsb, radiosonde_auto_rx) parlano solo con le RTL-SDR.
+MODELS = {
+    "rtl_generic": {
+        "label": "RTL-SDR generica (V2)", "driver": "rtl", "tcxo": False, "bias_tee": False,
+        "rates": [2_048_000], "listen_fs": 960_000, "bits": 8, "fmin": 24_000_000, "fmax": 1_766_000_000,
+        "external": True,
+        "note": "Chiavetta con sintonizzatore R820T e quarzo normale: serve la correzione PPM, e la frequenza si "
+                "sposta un poco quando si scalda (l'AFC dei modi digitali lo compensa).",
+    },
+    "rtl_v3": {
+        "label": "RTL-SDR Blog V3", "driver": "rtl", "tcxo": True, "bias_tee": True,
+        "rates": [2_048_000], "listen_fs": 960_000, "bits": 8, "fmin": 24_000_000, "fmax": 1_766_000_000,
+        "external": True,
+        "note": "Oscillatore compensato (TCXO, 1 ppm): correzione PPM a 0 e frequenza stabile. Bias-tee da 4,5 V "
+                "per alimentare un preamplificatore d'antenna: attivalo solo se ce n'è uno.",
+    },
+    "airspy_mini": {
+        "label": "Airspy Mini", "driver": "airspy", "tcxo": True, "bias_tee": True,
+        "rates": [3_000_000, 6_000_000], "listen_fs": 3_000_000, "bits": 12, "fmin": 24_000_000,
+        "fmax": 1_750_000_000, "external": False,
+        "note": "Convertitore a 12 bit (molto più margine prima della saturazione), oscillatore compensato da "
+                "0,5 ppm. A 6 MS/s la scansione copre il doppio di banda per ogni sintonia ma il Raspberry lavora "
+                "di più. ACARS, DAB, ADS-B e radiosonde usano programmi che funzionano solo con le RTL-SDR, "
+                "quindi con l'Airspy non sono disponibili.",
+    },
+}
+DEFAULT_MODEL = "rtl_generic"
+
+# impostazioni che fanno parte del profilo di un ricevitore (sezione "device" della configurazione)
+PROFILE_KEYS = ("gain", "agc_max_db", "ppm", "offset_hz", "level_cal_db", "level_calibrated", "bias_tee",
+                "sample_rate")
+
+PROFILE_DEFAULTS = {
+    "rtl_generic": {"gain": "auto", "agc_max_db": 40.2, "ppm": 0, "offset_hz": 60000, "level_cal_db": -50.0,
+                    "level_calibrated": False, "bias_tee": False, "sample_rate": 2_048_000},
+    "rtl_v3": {"gain": "auto", "agc_max_db": 40.2, "ppm": 0, "offset_hz": 60000, "level_cal_db": -50.0,
+               "level_calibrated": False, "bias_tee": False, "sample_rate": 2_048_000},
+    # Airspy: guadagno in «dB» approssimati sul profilo di linearità (2 dB per passo, 0-42); 34 = passo 17,
+    # il valore che i programmi più usati propongono come punto di partenza
+    "airspy_mini": {"gain": "auto", "agc_max_db": 34.0, "ppm": 0, "offset_hz": 60000, "level_cal_db": -50.0,
+                    "level_calibrated": False, "bias_tee": False, "sample_rate": 3_000_000},
+}
+
+
+def model_of(dev_cfg):
+    m = str(dev_cfg.get("type") or DEFAULT_MODEL)
+    return m if m in MODELS else DEFAULT_MODEL
+
+
+def info(dev_cfg):
+    """Caratteristiche del modello in uso, con i campionamenti effettivi del profilo."""
+    m = model_of(dev_cfg)
+    d = dict(MODELS[m], type=m)
+    rate = int(dev_cfg.get("sample_rate") or d["rates"][0])
+    d["scan_fs"] = rate if rate in d["rates"] else d["rates"][0]
+    if d["driver"] == "rtl":
+        d["listen_fs"] = 960_000
+    return d
+
+
+def switch_profile(dev_cfg, profiles, new_type):
+    """Salva il profilo del modello in uso e carica quello del nuovo. Restituisce (device, profili)."""
+    old = model_of(dev_cfg)
+    profiles = dict(profiles or {})
+    profiles[old] = {k: dev_cfg[k] for k in PROFILE_KEYS if k in dev_cfg}
+    prof = dict(PROFILE_DEFAULTS[new_type])
+    prof.update({k: v for k, v in (profiles.get(new_type) or {}).items() if k in PROFILE_KEYS})
+    new = dict(dev_cfg)
+    new.update(prof)
+    new["type"] = new_type
+    return new, profiles
+
+
+# --- Airspy Mini -----------------------------------------------------------------------------------------
+AIRSPY_SAMPLE_FLOAT32_IQ = 0
+LIN_STEPS = 22                  # profilo di linearità 0-21
+DB_PER_STEP = 2.0               # guadagno approssimato per passo (l'S-meter si tara comunque sul campo)
+
+
+class _Transfer(ctypes.Structure):
+    _fields_ = [("device", ctypes.c_void_p), ("ctx", ctypes.c_void_p), ("samples", ctypes.c_void_p),
+                ("sample_count", ctypes.c_int), ("dropped_samples", ctypes.c_uint64),
+                ("sample_type", ctypes.c_int)]
+
+
+_CB = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.POINTER(_Transfer))
+
+
+def _lib():
+    name = ctypes.util.find_library("airspy") or "libairspy.so.0"
+    try:
+        lib = ctypes.CDLL(name)
+    except OSError as e:
+        raise RuntimeError("libreria dell'Airspy non installata: da SSH «sudo apt install libairspy0 airspy», "
+                           "poi riavvia Spectra (oppure rifai l'installazione con install-spectra.sh)") from e
+    vp, u8, u32, i = ctypes.c_void_p, ctypes.c_uint8, ctypes.c_uint32, ctypes.c_int
+    for fn, args in (("airspy_init", []), ("airspy_exit", []), ("airspy_open", [ctypes.POINTER(vp)]),
+                     ("airspy_close", [vp]), ("airspy_set_sample_type", [vp, i]),
+                     ("airspy_set_samplerate", [vp, u32]), ("airspy_set_freq", [vp, u32]),
+                     ("airspy_set_linearity_gain", [vp, u8]), ("airspy_set_rf_bias", [vp, u8]),
+                     ("airspy_set_lna_agc", [vp, u8]), ("airspy_set_mixer_agc", [vp, u8]),
+                     ("airspy_start_rx", [vp, _CB, vp]), ("airspy_stop_rx", [vp]), ("airspy_is_streaming", [vp])):
+        f = getattr(lib, fn)
+        f.argtypes = args
+        f.restype = ctypes.c_int
+    lib.airspy_error_name.argtypes = [ctypes.c_int]
+    lib.airspy_error_name.restype = ctypes.c_char_p
+    return lib
+
+
+class AirspyDevice:
+    """Airspy Mini con la stessa interfaccia che Spectra usa per le RTL-SDR (pyrtlsdr).
+
+    L'Airspy fornisce i campioni solo in flusso continuo (I/Q in virgola mobile, fondo scala ±1, a blocchi di
+    65536). Il flusso resta sempre attivo e alimenta una coda; read_samples() prende da lì. Dopo ogni cambio di
+    frequenza la coda si svuota e si scartano i campioni dei blocchi ancora in viaggio sull'USB, così nessun
+    campione della frequenza precedente viene attribuito a quella nuova.
+    """
+
+    DISCARD_BLOCKS = 2          # blocchi scartati dopo un cambio di frequenza (in viaggio sull'USB)
+    QUEUE_S = 0.6               # al massimo 0,6 s in coda: oltre si perdono i più vecchi
+
+    def __init__(self, sample_rate=3_000_000):
+        self.lib = _lib()
+        self._chk(self.lib.airspy_init(), "init")
+        self.dev = ctypes.c_void_p()
+        r = self.lib.airspy_open(ctypes.byref(self.dev))
+        if r != 0:
+            self.lib.airspy_exit()
+            raise RuntimeError(f"Airspy non trovato ({self._err(r)})")
+        self._chk(self.lib.airspy_set_sample_type(self.dev, AIRSPY_SAMPLE_FLOAT32_IQ), "tipo di campioni")
+        self.valid_gains_db = [round(k * DB_PER_STEP, 1) for k in range(LIN_STEPS)]
+        self._fs = None
+        self._fc = 100_000_000
+        self._ppm = 0
+        self._gain = None
+        self.lost = 0               # campioni persi perché la coda era piena
+        self._lock = threading.Lock()
+        self._q = queue.Queue()
+        self._qn = 0                # campioni in coda
+        self._discard = 0
+        self._buf = np.empty(0, np.complex64)
+        self._async_cb = None
+        self._cb = _CB(self._on_samples)        # riferimento tenuto: ctypes non deve liberarlo
+        self.sample_rate = sample_rate
+        self._start()
+
+    # --- utilità ---
+    def _err(self, r):
+        try:
+            return self.lib.airspy_error_name(r).decode()
+        except Exception:  # noqa: BLE001
+            return str(r)
+
+    def _chk(self, r, what):
+        if r != 0:
+            raise RuntimeError(f"Airspy: {what} non riuscito ({self._err(r)})")
+
+    def _start(self):
+        self._chk(self.lib.airspy_start_rx(self.dev, self._cb, None), "avvio del flusso")
+
+    def _stop(self):
+        try:
+            self.lib.airspy_stop_rx(self.dev)
+        except Exception:  # noqa: BLE001
+            pass
+
+    # --- flusso ---
+    def _on_samples(self, tp):
+        t = tp.contents
+        n = int(t.sample_count)
+        if n <= 0:
+            return 0
+        a = np.ctypeslib.as_array(ctypes.cast(t.samples, ctypes.POINTER(ctypes.c_float)), shape=(2 * n,))
+        x = a.view(np.complex64).copy()
+        with self._lock:
+            if self._discard > 0:
+                k = min(self._discard, len(x))
+                self._discard -= k
+                x = x[k:]
+                if len(x) == 0:
+                    return 0
+            cb = self._async_cb
+            if cb is None:
+                lim = int(self.QUEUE_S * (self._fs or 3_000_000))
+                while self._qn + len(x) > lim and not self._q.empty():
+                    old = self._q.get_nowait()
+                    self._qn -= len(old)
+                    self.lost += len(old)
+                self._q.put(x)
+                self._qn += len(x)
+        if cb is not None:
+            try:
+                cb(x, None)
+            except Exception:  # noqa: BLE001
+                log.exception("lettura continua Airspy")
+        return 0
+
+    def _flush(self, discard=True):
+        with self._lock:
+            self._q = queue.Queue()
+            self._qn = 0
+            self._buf = np.empty(0, np.complex64)
+            if discard:
+                self._discard = self.DISCARD_BLOCKS * 65536
+
+    def read_samples(self, n):
+        out = self._buf
+        deadline = time.monotonic() + 3.0
+        while len(out) < n:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise RuntimeError("Airspy: nessun dato")
+            try:
+                x = self._q.get(timeout=left)
+            except queue.Empty as e:
+                raise RuntimeError("Airspy: nessun dato") from e
+            with self._lock:
+                self._qn -= len(x)
+            out = np.concatenate((out, x)) if len(out) else x
+        self._buf = out[n:]
+        return out[:n]
+
+    def read_bytes_async(self, callback, num_bytes=0, context=None):
+        """Come pyrtlsdr: chiama callback(campioni, contesto) finché non si chiama cancel_read_async().
+        Qui i campioni sono già complessi (np.complex64)."""
+        self._flush(discard=False)
+        ev = threading.Event()
+        self._async_ev = ev
+        with self._lock:
+            self._async_cb = callback
+        ev.wait()
+
+    def cancel_read_async(self):
+        with self._lock:
+            self._async_cb = None
+        ev = getattr(self, "_async_ev", None)
+        if ev is not None:
+            ev.set()
+
+    raw_is_iq = True                # i blocchi della lettura continua sono già I/Q complessi
+
+    # --- parametri ---
+    @property
+    def sample_rate(self):
+        return self._fs
+
+    @sample_rate.setter
+    def sample_rate(self, fs):
+        fs = int(fs)
+        if fs == self._fs:
+            return
+        streaming = self._fs is not None
+        if streaming:
+            self._stop()
+        self._chk(self.lib.airspy_set_samplerate(self.dev, fs), f"campionamento {fs / 1e6:g} MS/s")
+        self._fs = fs
+        self._flush()
+        if streaming:
+            self._start()
+
+    def _tune(self):
+        f = int(round(self._fc / (1.0 + self._ppm * 1e-6)))
+        self._chk(self.lib.airspy_set_freq(self.dev, f), f"sintonia {self._fc / 1e6:.4f} MHz")
+        self._flush()
+
+    @property
+    def center_freq(self):
+        return self._fc
+
+    @center_freq.setter
+    def center_freq(self, f):
+        self._fc = int(f)
+        self._tune()
+
+    @property
+    def freq_correction(self):
+        return self._ppm
+
+    @freq_correction.setter
+    def freq_correction(self, ppm):
+        self._ppm = int(ppm)
+        self._tune()
+
+    @property
+    def gain(self):
+        return self._gain
+
+    @gain.setter
+    def gain(self, db):
+        """Guadagno in dB approssimati: si applica il passo più vicino del profilo di linearità
+        (LNA, mixer e VGA insieme, come raccomanda Airspy), con gli AGC interni spenti."""
+        step = int(max(0, min(LIN_STEPS - 1, round(float(db) / DB_PER_STEP))))
+        self._chk(self.lib.airspy_set_linearity_gain(self.dev, step), "guadagno")
+        self._gain = step * DB_PER_STEP
+
+    def set_bias_tee(self, on):
+        self._chk(self.lib.airspy_set_rf_bias(self.dev, 1 if on else 0), "bias-tee")
+
+    def close(self):
+        self.cancel_read_async()
+        self._stop()
+        try:
+            self.lib.airspy_close(self.dev)
+            self.lib.airspy_exit()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def gain_label(model, db):
+    """Come mostrare il guadagno: in dB per le RTL-SDR, come passo di linearità per l'Airspy."""
+    if db is None:
+        return "-"
+    if MODELS[model]["driver"] == "airspy":
+        return f"linearità {int(round(db / DB_PER_STEP))} (≈{db:g} dB)"
+    return f"{db:g} dB"
+__SPECTRA_FINE_FILE__
+
 cat > rtlrx/app.py <<'__SPECTRA_FINE_FILE__'
 """Server web (aiohttp): API REST, WebSocket per stato e audio, file statici."""
 import argparse
@@ -9744,6 +10403,7 @@ from .auth import COOKIE, REMEMBER_S, Auth
 from .config import MODES, Config
 from .backup import Backupper
 from .dab import CHANNELS as DAB_CHANNELS, summarize as dab_summarize
+from . import devices
 from .engine import Engine
 from .storage import USB_MOUNT, Storage
 from .stream import Mp3Streamer
@@ -10031,6 +10691,9 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
     @routes.get("/api/state")
     async def state(request):
         return web.json_response({"status": engine.status, "config": cfg.all(), "modes": MODES,
+                                  "receivers": {k: {kk: v[kk] for kk in ("label", "note", "rates", "bias_tee",
+                                                                         "tcxo", "external", "driver")}
+                                                for k, v in devices.MODELS.items()},
                                   "version": __version__, "author": __author__, "storage": storage.status(),
                                   "digiham": engine.decoder.digiham_status()})
 
@@ -10045,7 +10708,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             clean = {}
             for k, v in body.items():
                 if k in ("autoscan", "enabled", "fm", "dmr_inverted", "learn_modes", "downlink_only", "autostart", "auto",
-                         "auto_squelch", "afc", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
+                         "auto_squelch", "afc", "bias_tee", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
                     clean[k] = bool(v)
                 elif k == "freqs":
                     fl = [round(float(x), 4) for x in v][:8]
@@ -10058,6 +10721,8 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
                     clean[k] = str(v) if str(v) in ("dsd-fme", "digiham") else "dsd-fme"
                 elif k == "dmr_slot":
                     clean[k] = str(v) if str(v) in ("both", "1", "2") else "both"
+                elif sec == "device" and k == "type":
+                    continue                # il ricevitore si cambia con /api/device/model (cambia profilo)
                 elif sec == "device" and k == "gain":
                     clean[k] = "auto" if str(v).lower() == "auto" else float(v)
                 elif k in ("index", "ppm", "offset_hz", "tcp_port", "udp_port", "audio_rate",
@@ -10083,9 +10748,30 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             return bad("giorni di conservazione non validi (0-3650)")
         if sec == "scan" and "sample_rate" in clean and not 1_000_000 <= clean["sample_rate"] <= 2_400_000:
             return bad("sample rate di scansione fuori intervallo (1.0-2.4 MS/s)")
+        if sec == "device" and "sample_rate" in clean:
+            mi = devices.info(cfg.section("device"))
+            if mi["driver"] == "rtl":
+                clean.pop("sample_rate")    # con le RTL-SDR il campionamento di scansione è scan.sample_rate
+            elif clean["sample_rate"] not in mi["rates"]:
+                return bad(f"campionamento non disponibile per {mi['label']}")
         res = cfg.update(sec, clean)
         engine.command("reload")
         return web.json_response(res)
+
+    @routes.post("/api/device/model")
+    async def device_model(request):
+        """Cambio di ricevitore: il profilo di quello in uso si salva, quello del nuovo si carica."""
+        b = await request.json()
+        new_type = str(b.get("type", ""))
+        if new_type not in devices.MODELS:
+            return bad("ricevitore sconosciuto")
+        dev = cfg.section("device")
+        if devices.model_of(dev) != new_type:
+            new_dev, profiles = devices.switch_profile(dev, cfg.section("device_profiles"), new_type)
+            cfg.update("device_profiles", profiles)
+            cfg.update("device", new_dev)
+            engine.command("reload")
+        return web.json_response({"device": cfg.section("device"), "scan": cfg.section("scan")})
 
     # --- backup e ripristino ---------------------------------------------
     @routes.get("/api/backup")
@@ -11047,6 +11733,20 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
         engine.command("listen", {"freq": freq, "mode": mode, "bw": bw})
         return web.json_response({"ok": True})
 
+    @routes.post("/api/tune")
+    async def tune(request):
+        """Sintonia fine dal cursore sotto lo spettro (solo in ascolto)."""
+        b = await request.json()
+        try:
+            f = int(round(float(b["freq_mhz"]) * 1e6))
+        except (KeyError, TypeError, ValueError):
+            return bad("frequenza non valida")
+        mi = engine.model_info
+        if not mi["fmin"] <= f <= mi["fmax"]:
+            return bad("frequenza fuori dalla copertura del ricevitore")
+        engine.command("tune", f)
+        return web.json_response({"ok": True})
+
     @routes.post("/api/scan/start")
     async def scan_start(request):
         engine.command("scan")
@@ -11497,7 +12197,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.28</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.29</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -11538,6 +12238,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </section>
 
 <canvas id="canvas" height="170"></canvas>
+<div id="tuneRow" class="tune-row" hidden title="Sintonia: sposta la frequenza d'ascolto dentro la banda mostrata, senza buchi nell'audio (frecce ← → della tastiera per passi fini)"><input id="tuneSlider" type="range" min="0" max="1" step="1250" aria-label="Sintonia"><span id="tuneVal" class="tune-val"></span></div>
 <div id="canvasLbl" class="canvas-lbl">&nbsp;</div>
 
 <nav class="tabs" id="mainTabs">
@@ -11965,7 +12666,14 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 <section id="tSet" class="tab">
   <details class="box sect" open>
     <summary>Impostazioni principali</summary>
+  <div class="form rxpick">
+    <label class="wide">Ricevitore<select id="devModel"></select></label>
+    <p id="devNote" class="hint wide"></p>
+  </div>
   <form id="setForm" class="form setform" novalidate>
+    <p class="hint wide" id="devProfHint">Le impostazioni qui sotto fanno parte del profilo del ricevitore scelto: ogni modello conserva le sue.</p>
+    <label class="check rx-bias" title="Manda 4,5 V sul cavo d'antenna per alimentare un preamplificatore. Lascialo spento se non c'è: con un'antenna in cortocircuito in continua (per esempio un loop o certi dipoli ripiegati) non fa danni alla chiavetta ma consuma inutilmente."><input type="checkbox" name="device.bias_tee"> Bias-tee (alimenta il preamplificatore d'antenna)</label>
+    <label class="rx-rate">Campionamento in scansione<select name="device.sample_rate"><option value="3000000">3 MS/s (meno carico)</option><option value="6000000">6 MS/s (banda doppia)</option></select></label>
     <label title="auto: Spectra sceglie il guadagno sintonia per sintonia, il più alto che non satura la chiavetta (scende solo vicino ai segnali forti). Un numero: guadagno fisso in dB.">Guadagno (dB o "auto")<input name="device.gain"></label>
     <label title="Con il guadagno automatico: valore massimo. Più in alto crescono i disturbi dalle stazioni forti fuori banda (radio FM, TV).">Guadagno automatico massimo (dB)<input name="device.agc_max_db" type="number" step="0.1" min="0" max="49.6"></label>
     <div class="wide gainfind">
@@ -12503,6 +13211,14 @@ button.mscan.off { color: #f08a8a; border-color: #7a3333; opacity: .85; }
 
 /* campi password senza type="password" (niente proposta di salvarla nel portachiavi) */
 .pwmask { -webkit-text-security: disc; text-security: disc; font-family: inherit; }
+
+.rxpick { margin-bottom: 6px; }
+.rxpick select { min-width: 260px; }
+
+/* cursore di sintonia sotto lo spettro: allineato all'area del grafico (asse dB a sinistra di 40 px) */
+.tune-row { display: flex; align-items: center; gap: 10px; padding: 2px 4px 0 40px; }
+.tune-row input[type=range] { flex: 1; margin: 0; accent-color: #62f5b0; height: 22px; }
+.tune-val { font-variant-numeric: tabular-nums; color: #62f5b0; font-size: 13px; white-space: nowrap; min-width: 92px; text-align: right; }
 __SPECTRA_FINE_FILE__
 
 cat > static/app.js <<'__SPECTRA_FINE_FILE__'
@@ -12940,14 +13656,57 @@ function drawSpectrum(m) {
   g.restore();
   g.fillStyle = '#5d7b6d'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('dB', 4 * dpr, T);
   g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  syncTune(m);
   $('#canvasLbl').textContent = `${m.freq ? 'In ascolto' : 'Scansione'} · ${fmtF(m.center - m.span / 2)} – ${fmtF(m.center + m.span / 2)} MHz · fondo ${m.floor} dB · picco ${peakDb.toFixed(1)} dB`;
 }
 cv.onclick = e => {
   if (!lastSpec || STATUS.state === 'idle') return;
   const pw = cv.clientWidth - AX_L - 4, x = e.offsetX - AX_L; if (x < 0 || x > pw) return;
-  const f = lastSpec.center - lastSpec.span / 2 + x / pw * lastSpec.span;
-  listenTo(Math.round(f / 1250) * 1250 / 1e6);
+  const f = Math.round((lastSpec.center - lastSpec.span / 2 + x / pw * lastSpec.span) / 1250) * 1250;
+  if (STATUS.state === 'listen' && lastSpec.freq && tuneOk(f)) fineTune(f, true);   // dentro la banda: senza buchi
+  else listenTo(f / 1e6);
 };
+
+/* ---------------- cursore di sintonia ---------------- */
+// Copre tutta la banda dello spettro (così è allineato al grafico); si ferma dove arriva il filtro
+// d'ingresso dell'ascolto (±100 kHz dal centro, meno metà del canale), come il motore.
+const TUNE_EDGE = 100000;
+let tuneDrag = false, tuneLast = 0, tuneTimer = null, tuneWant = null;
+function tuneLimits() {
+  const m = lastSpec; if (!m || !m.freq) return null;
+  const half = TUNE_EDGE - (m.bw || 12500) / 2;
+  return [m.center - half, m.center + half];
+}
+function tuneOk(f) { const l = tuneLimits(); return !!l && f >= l[0] && f <= l[1]; }
+function fineTune(f, now) {
+  tuneWant = f;
+  $('#tuneVal').textContent = fmtF(f) + ' MHz';
+  const send = () => { tuneTimer = null; tuneLast = Date.now(); const v = tuneWant; api('POST', '/api/tune', { freq_mhz: v / 1e6 }).catch(() => { }); };
+  if (now || Date.now() - tuneLast > 120) { clearTimeout(tuneTimer); send(); }
+  else if (!tuneTimer) tuneTimer = setTimeout(send, 120);
+}
+function syncTune(m) {
+  const row = $('#tuneRow'), sl = $('#tuneSlider');
+  const on = STATUS.state === 'listen' && m.freq;
+  row.hidden = !on; if (!on) return;
+  const lo = m.center - m.span / 2, hi = m.center + m.span / 2;
+  if (+sl.min !== lo || +sl.max !== hi) { sl.min = lo; sl.max = hi; }
+  if (!tuneDrag && tuneWant === null) { sl.value = m.freq; $('#tuneVal').textContent = fmtF(m.freq) + ' MHz'; }
+  if (tuneWant !== null && Math.abs(m.freq - tuneWant) < 1) tuneWant = null;     // il motore è arrivato
+}
+{
+  const sl = $('#tuneSlider');
+  const clampTo = v => { const l = tuneLimits(); if (!l) return v; return Math.min(l[1], Math.max(l[0], v)); };
+  sl.addEventListener('pointerdown', () => { tuneDrag = true; });
+  const end = () => { if (!tuneDrag) return; tuneDrag = false; fineTune(clampTo(+sl.value), true); };
+  sl.addEventListener('pointerup', end); sl.addEventListener('pointercancel', end);
+  sl.addEventListener('input', () => {
+    const v = Math.round(clampTo(+sl.value) / 1250) * 1250;
+    if (v !== +sl.value) sl.value = v;
+    fineTune(v, false);
+  });
+  sl.addEventListener('change', () => { tuneDrag = false; fineTune(Math.round(clampTo(+sl.value) / 1250) * 1250, true); });
+}
 
 /* ---------------- ascolto ---------------- */
 function listenTo(fmhz, mode, bw) {
@@ -13369,7 +14128,36 @@ let logTimer = null;
 
 /* ---------------- impostazioni ---------------- */
 function getPath(o, p) { return p.split('.').reduce((a, k) => a == null ? a : a[k], o); }
+let RX = {};
+function fillReceiver() {
+  const sel = $('#devModel'), cur = (CFG.device && CFG.device.type) || 'rtl_generic';
+  if (!sel.options.length) sel.innerHTML = Object.entries(RX).map(([k, r]) => `<option value="${k}">${esc(r.label)}</option>`).join('');
+  sel.value = cur;
+  const r = RX[cur] || {};
+  $('#devNote').textContent = r.note || '';
+  $$('.rx-bias').forEach(e => e.hidden = !r.bias_tee);
+  $$('.rx-rate').forEach(e => e.hidden = r.driver !== 'airspy');
+  const scanRate = $('[name="scan.sample_rate"]'); if (scanRate) scanRate.closest('label').hidden = r.driver === 'airspy';
+  const agc = $('[name="device.agc_max_db"]');
+  if (agc) {
+    agc.max = r.driver === 'airspy' ? 42 : 49.6;
+    agc.step = r.driver === 'airspy' ? 2 : 0.1;
+    agc.closest('label').firstChild.textContent = r.driver === 'airspy'
+      ? 'Guadagno automatico massimo (dB ≈, 2 per passo di linearità)' : 'Guadagno automatico massimo (dB)';
+  }
+}
+$('#devModel').onchange = async e => {
+  const t = e.target.value, prev = CFG.device.type || 'rtl_generic';
+  if (t === prev) return;
+  if (!confirm(`Passare a ${RX[t].label}? Le impostazioni di ${RX[prev].label} restano salvate nel suo profilo; ascolto e scansione si fermano e il ricevitore viene riaperto.`)) { e.target.value = prev; return; }
+  try {
+    const r = await api('POST', '/api/device/model', { type: t });
+    CFG.device = r.device; CFG.scan = r.scan;
+    fillSettings(); toast(`Ricevitore: ${RX[t].label}`, true);
+  } catch (_) { e.target.value = prev; }
+};
 function fillSettings() {
+  fillReceiver();
   for (const el of $$('form.setform [name]')) {
     const v = getPath(CFG, el.name);
     if (el.type === 'checkbox') el.checked = !!v;
@@ -13380,6 +14168,7 @@ $('#setForm').onsubmit = $('#setForm2').onsubmit = async e => {
   e.preventDefault();
   const out = { device: {}, scan: {}, listen: {}, decoder: { mode_args: {} }, recording: {} };
   for (const el of $$('form.setform [name]')) {
+    if (el.closest('label') && el.closest('label').hidden) continue;     // campi che non valgono per questo ricevitore
     const parts = el.name.split('.'); let v = el.type === 'checkbox' ? el.checked : el.value.trim();
     if (parts[0] === 'decoder' && (parts[1] === 'extra_args' || parts[1] === 'mode_args')) v = v ? v.split(/\s+/) : [];
     if (parts.length === 3) out[parts[0]][parts[1]][parts[2]] = v; else out[parts[0]][parts[1]] = v;
@@ -14453,7 +15242,7 @@ $$('.tabs button[data-tab]').forEach(b => b.onclick = () => {
 /* ---------------- avvio ---------------- */
 async function loadState() {
   const st = await api('GET', '/api/state');
-  CFG = st.config; MODES = st.modes;
+  CFG = st.config; MODES = st.modes; RX = st.receivers || {};
   if (st.version) { $('#ver').textContent = 'v' + st.version; APPVER = st.version; }
   renderStorage(st.storage);
   if ($('#dhState')) $('#dhState').textContent = st.digiham === 'ok'

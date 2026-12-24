@@ -12,7 +12,10 @@ DEFAULT = {
         "autoscan": False,       # all'avvio di Spectra (anche dopo riavvio) parte la scansione
     },
     "device": {
+        "type": "rtl_generic",   # ricevitore: rtl_generic (RTL-SDR generica, V2), rtl_v3 (RTL-SDR Blog V3), airspy_mini
         "index": 0,
+        "bias_tee": False,       # alimentazione di un preamplificatore d'antenna (V3 e Airspy)
+        "sample_rate": 2048000,  # Airspy: campionamento in scansione (3 o 6 MS/s); con le RTL-SDR vale scan.sample_rate
         "gain": "auto",          # "auto" (guadagno gestito da Spectra, sintonia per sintonia) oppure dB fissi
         "agc_max_db": 40.2,      # guadagno automatico: valore massimo (più in alto crescono i disturbi)
         "ppm": 0,                # correzione frequenza del quarzo
@@ -96,6 +99,8 @@ DEFAULT = {
         "sondehub": False,       # invio dei dati alla rete SondeHub (facoltativo)
         "share_position": False,
     },
+    # profili salvati degli altri ricevitori (quello in uso sta in "device")
+    "device_profiles": {"rtl_generic": {}, "rtl_v3": {}, "airspy_mini": {}},
     "memscan": {
         "dwell_s": 30.0,         # sosta massima su una memoria con segnale (0 = finché dura)
         "resume_s": 3.0,         # silenzio dopo il segnale prima di passare alla memoria successiva

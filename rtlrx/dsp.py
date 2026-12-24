@@ -70,6 +70,91 @@ class PolyDecimator:
         return y[: len(x) // D].astype(np.complex64)
 
 
+class FastDecimator:
+    """FIR con decimazione per numeri interi, con stato: y[k] = somma h[t] * x[D*k - t].
+    Calcolato come somma di prodotti su viste a passo D (nessuna copia, nessuna convoluzione complessa):
+    con pochi coefficienti è molto più veloce di PolyDecimator. Accetta blocchi di lunghezza qualsiasi."""
+
+    def __init__(self, taps, decim):
+        self.h = np.asarray(taps, np.float32)
+        self.D = int(decim)
+        self.state = np.zeros(len(self.h) - 1, np.complex64)
+        self.skip = 0                       # campioni da saltare all'inizio del prossimo blocco
+
+    def process(self, x):
+        T, D = len(self.h), self.D
+        buf = np.concatenate((self.state, np.asarray(x, np.complex64)))
+        first = T - 1 + self.skip           # in buf: indice del campione d'ingresso della prima uscita
+        n = 0 if first >= len(buf) else (len(buf) - 1 - first) // D + 1
+        y = np.zeros(n, np.complex64)
+        if n:
+            tmp = np.empty(n, np.complex64)
+            for t in range(T):
+                a = first - t
+                np.multiply(buf[a:a + D * (n - 1) + 1:D], self.h[t], out=tmp)
+                y += tmp
+        nxt = first + D * n                 # indice in buf della prossima uscita
+        self.skip = nxt - len(buf)
+        self.state = buf[len(buf) - (T - 1):] if T > 1 else np.zeros(0, np.complex64)
+        return y
+
+
+class RationalResampler:
+    """Ricampionamento razionale L/M con stato (polifase): uscita = ingresso * L / M, filtro alla frequenza
+    intermedia ingresso * L. Le uscite di indice q*L + r usano tutte la stessa fase del filtro e campioni
+    d'ingresso a passo M: ognuna delle L serie è un decimatore per M, calcolato come FastDecimator."""
+
+    def __init__(self, taps, up, down):
+        self.L, self.M = int(up), int(down)
+        L = self.L
+        K = -(-len(taps) // L)
+        h = np.zeros(K * L, np.float32)
+        h[:len(taps)] = np.asarray(taps, np.float32) * L       # guadagno L: compensa gli zeri inseriti
+        self.ph = [h[p::L].copy() for p in range(L)]           # fase p: h[p + L*j] su x[i - j]
+        self.K = K
+        self.state = np.zeros(K - 1, np.complex64)
+        self.t = 0          # posizione della prossima uscita, in unità di ingresso*L, dall'inizio del blocco
+
+    def process(self, x):
+        L, M, K = self.L, self.M, self.K
+        x = np.asarray(x, np.complex64)
+        buf = np.concatenate((self.state, x))
+        n_in = len(x)
+        n_out = max(0, -(-(n_in * L - self.t) // M))
+        y = np.empty(n_out, np.complex64)
+        for r in range(min(L, n_out)):
+            tt = self.t + M * r
+            p, i0 = tt % L, tt // L                 # fase e campione d'ingresso della prima uscita della serie
+            nr = len(range(r, n_out, L))
+            step = M                                # tra due uscite della serie: M*L in unità L, cioè M campioni
+            hp = self.ph[p]
+            acc = np.zeros(nr, np.complex64)
+            tmp = np.empty(nr, np.complex64)
+            for j in range(K):
+                a = i0 + K - 1 - j                  # x[i0 - j] in buf
+                np.multiply(buf[a:a + step * (nr - 1) + 1:step], hp[j], out=tmp)
+                acc += tmp
+            y[r::L] = acc
+        if n_out:
+            self.t = self.t + M * n_out - n_in * L
+        else:
+            self.t -= n_in * L
+        self.state = buf[len(buf) - (K - 1):] if K > 1 else np.zeros(0, np.complex64)
+        return y
+
+
+class Cascade:
+    """Più stadi uno dopo l'altro (decimatori, ricampionatori)."""
+
+    def __init__(self, *stages):
+        self.stages = stages
+
+    def process(self, x):
+        for s in self.stages:
+            x = s.process(x)
+        return x
+
+
 class Mixer:
     """Traslazione in frequenza con fase continua tra i blocchi."""
 

@@ -20,6 +20,7 @@ from .auth import COOKIE, REMEMBER_S, Auth
 from .config import MODES, Config
 from .backup import Backupper
 from .dab import CHANNELS as DAB_CHANNELS, summarize as dab_summarize
+from . import devices
 from .engine import Engine
 from .storage import USB_MOUNT, Storage
 from .stream import Mp3Streamer
@@ -307,6 +308,9 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
     @routes.get("/api/state")
     async def state(request):
         return web.json_response({"status": engine.status, "config": cfg.all(), "modes": MODES,
+                                  "receivers": {k: {kk: v[kk] for kk in ("label", "note", "rates", "bias_tee",
+                                                                         "tcxo", "external", "driver")}
+                                                for k, v in devices.MODELS.items()},
                                   "version": __version__, "author": __author__, "storage": storage.status(),
                                   "digiham": engine.decoder.digiham_status()})
 
@@ -321,7 +325,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             clean = {}
             for k, v in body.items():
                 if k in ("autoscan", "enabled", "fm", "dmr_inverted", "learn_modes", "downlink_only", "autostart", "auto",
-                         "auto_squelch", "afc", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
+                         "auto_squelch", "afc", "bias_tee", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
                     clean[k] = bool(v)
                 elif k == "freqs":
                     fl = [round(float(x), 4) for x in v][:8]
@@ -334,6 +338,8 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
                     clean[k] = str(v) if str(v) in ("dsd-fme", "digiham") else "dsd-fme"
                 elif k == "dmr_slot":
                     clean[k] = str(v) if str(v) in ("both", "1", "2") else "both"
+                elif sec == "device" and k == "type":
+                    continue                # il ricevitore si cambia con /api/device/model (cambia profilo)
                 elif sec == "device" and k == "gain":
                     clean[k] = "auto" if str(v).lower() == "auto" else float(v)
                 elif k in ("index", "ppm", "offset_hz", "tcp_port", "udp_port", "audio_rate",
@@ -359,9 +365,30 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             return bad("giorni di conservazione non validi (0-3650)")
         if sec == "scan" and "sample_rate" in clean and not 1_000_000 <= clean["sample_rate"] <= 2_400_000:
             return bad("sample rate di scansione fuori intervallo (1.0-2.4 MS/s)")
+        if sec == "device" and "sample_rate" in clean:
+            mi = devices.info(cfg.section("device"))
+            if mi["driver"] == "rtl":
+                clean.pop("sample_rate")    # con le RTL-SDR il campionamento di scansione è scan.sample_rate
+            elif clean["sample_rate"] not in mi["rates"]:
+                return bad(f"campionamento non disponibile per {mi['label']}")
         res = cfg.update(sec, clean)
         engine.command("reload")
         return web.json_response(res)
+
+    @routes.post("/api/device/model")
+    async def device_model(request):
+        """Cambio di ricevitore: il profilo di quello in uso si salva, quello del nuovo si carica."""
+        b = await request.json()
+        new_type = str(b.get("type", ""))
+        if new_type not in devices.MODELS:
+            return bad("ricevitore sconosciuto")
+        dev = cfg.section("device")
+        if devices.model_of(dev) != new_type:
+            new_dev, profiles = devices.switch_profile(dev, cfg.section("device_profiles"), new_type)
+            cfg.update("device_profiles", profiles)
+            cfg.update("device", new_dev)
+            engine.command("reload")
+        return web.json_response({"device": cfg.section("device"), "scan": cfg.section("scan")})
 
     # --- backup e ripristino ---------------------------------------------
     @routes.get("/api/backup")
@@ -1321,6 +1348,20 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
         if not 3000 <= bw <= 50000:
             return bad("larghezza di banda non valida")
         engine.command("listen", {"freq": freq, "mode": mode, "bw": bw})
+        return web.json_response({"ok": True})
+
+    @routes.post("/api/tune")
+    async def tune(request):
+        """Sintonia fine dal cursore sotto lo spettro (solo in ascolto)."""
+        b = await request.json()
+        try:
+            f = int(round(float(b["freq_mhz"]) * 1e6))
+        except (KeyError, TypeError, ValueError):
+            return bad("frequenza non valida")
+        mi = engine.model_info
+        if not mi["fmin"] <= f <= mi["fmax"]:
+            return bad("frequenza fuori dalla copertura del ricevitore")
+        engine.command("tune", f)
         return web.json_response({"ok": True})
 
     @routes.post("/api/scan/start")

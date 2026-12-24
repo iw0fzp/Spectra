@@ -32,6 +32,12 @@ echo "==> Pacchetti di sistema"
 apt-get update
 apt-get install -y python3-venv python3-pip python3-numpy rtl-sdr librtlsdr-dev git avahi-daemon lame
 apt-get install -y direwolf || echo "ATTENZIONE: direwolf non installato, niente APRS"
+# Airspy Mini: libreria ufficiale (Spectra la usa direttamente) e programmi di prova (airspy_info)
+apt-get install -y libairspy0 airspy || echo "ATTENZIONE: libairspy non installata, l'Airspy Mini non funzionerà"
+# permessi USB dell'Airspy per il gruppo plugdev (l'utente di Spectra ne fa parte)
+cat > /etc/udev/rules.d/52-spectra-airspy.rules <<EOF
+ATTR{idVendor}=="1d50", ATTR{idProduct}=="60a1", MODE="660", GROUP="plugdev"
+EOF
 if [ $BUILD_DSD -eq 1 ]; then
   apt-get install -y cmake make build-essential wget libpulse-dev libsndfile1-dev \
     libfftw3-dev liblapack-dev libusb-1.0-0-dev libncurses-dev libcodec2-dev || \

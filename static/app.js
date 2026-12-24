@@ -432,14 +432,57 @@ function drawSpectrum(m) {
   g.restore();
   g.fillStyle = '#5d7b6d'; g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText('dB', 4 * dpr, T);
   g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  syncTune(m);
   $('#canvasLbl').textContent = `${m.freq ? 'In ascolto' : 'Scansione'} · ${fmtF(m.center - m.span / 2)} – ${fmtF(m.center + m.span / 2)} MHz · fondo ${m.floor} dB · picco ${peakDb.toFixed(1)} dB`;
 }
 cv.onclick = e => {
   if (!lastSpec || STATUS.state === 'idle') return;
   const pw = cv.clientWidth - AX_L - 4, x = e.offsetX - AX_L; if (x < 0 || x > pw) return;
-  const f = lastSpec.center - lastSpec.span / 2 + x / pw * lastSpec.span;
-  listenTo(Math.round(f / 1250) * 1250 / 1e6);
+  const f = Math.round((lastSpec.center - lastSpec.span / 2 + x / pw * lastSpec.span) / 1250) * 1250;
+  if (STATUS.state === 'listen' && lastSpec.freq && tuneOk(f)) fineTune(f, true);   // dentro la banda: senza buchi
+  else listenTo(f / 1e6);
 };
+
+/* ---------------- cursore di sintonia ---------------- */
+// Copre tutta la banda dello spettro (così è allineato al grafico); si ferma dove arriva il filtro
+// d'ingresso dell'ascolto (±100 kHz dal centro, meno metà del canale), come il motore.
+const TUNE_EDGE = 100000;
+let tuneDrag = false, tuneLast = 0, tuneTimer = null, tuneWant = null;
+function tuneLimits() {
+  const m = lastSpec; if (!m || !m.freq) return null;
+  const half = TUNE_EDGE - (m.bw || 12500) / 2;
+  return [m.center - half, m.center + half];
+}
+function tuneOk(f) { const l = tuneLimits(); return !!l && f >= l[0] && f <= l[1]; }
+function fineTune(f, now) {
+  tuneWant = f;
+  $('#tuneVal').textContent = fmtF(f) + ' MHz';
+  const send = () => { tuneTimer = null; tuneLast = Date.now(); const v = tuneWant; api('POST', '/api/tune', { freq_mhz: v / 1e6 }).catch(() => { }); };
+  if (now || Date.now() - tuneLast > 120) { clearTimeout(tuneTimer); send(); }
+  else if (!tuneTimer) tuneTimer = setTimeout(send, 120);
+}
+function syncTune(m) {
+  const row = $('#tuneRow'), sl = $('#tuneSlider');
+  const on = STATUS.state === 'listen' && m.freq;
+  row.hidden = !on; if (!on) return;
+  const lo = m.center - m.span / 2, hi = m.center + m.span / 2;
+  if (+sl.min !== lo || +sl.max !== hi) { sl.min = lo; sl.max = hi; }
+  if (!tuneDrag && tuneWant === null) { sl.value = m.freq; $('#tuneVal').textContent = fmtF(m.freq) + ' MHz'; }
+  if (tuneWant !== null && Math.abs(m.freq - tuneWant) < 1) tuneWant = null;     // il motore è arrivato
+}
+{
+  const sl = $('#tuneSlider');
+  const clampTo = v => { const l = tuneLimits(); if (!l) return v; return Math.min(l[1], Math.max(l[0], v)); };
+  sl.addEventListener('pointerdown', () => { tuneDrag = true; });
+  const end = () => { if (!tuneDrag) return; tuneDrag = false; fineTune(clampTo(+sl.value), true); };
+  sl.addEventListener('pointerup', end); sl.addEventListener('pointercancel', end);
+  sl.addEventListener('input', () => {
+    const v = Math.round(clampTo(+sl.value) / 1250) * 1250;
+    if (v !== +sl.value) sl.value = v;
+    fineTune(v, false);
+  });
+  sl.addEventListener('change', () => { tuneDrag = false; fineTune(Math.round(clampTo(+sl.value) / 1250) * 1250, true); });
+}
 
 /* ---------------- ascolto ---------------- */
 function listenTo(fmhz, mode, bw) {
@@ -861,7 +904,36 @@ let logTimer = null;
 
 /* ---------------- impostazioni ---------------- */
 function getPath(o, p) { return p.split('.').reduce((a, k) => a == null ? a : a[k], o); }
+let RX = {};
+function fillReceiver() {
+  const sel = $('#devModel'), cur = (CFG.device && CFG.device.type) || 'rtl_generic';
+  if (!sel.options.length) sel.innerHTML = Object.entries(RX).map(([k, r]) => `<option value="${k}">${esc(r.label)}</option>`).join('');
+  sel.value = cur;
+  const r = RX[cur] || {};
+  $('#devNote').textContent = r.note || '';
+  $$('.rx-bias').forEach(e => e.hidden = !r.bias_tee);
+  $$('.rx-rate').forEach(e => e.hidden = r.driver !== 'airspy');
+  const scanRate = $('[name="scan.sample_rate"]'); if (scanRate) scanRate.closest('label').hidden = r.driver === 'airspy';
+  const agc = $('[name="device.agc_max_db"]');
+  if (agc) {
+    agc.max = r.driver === 'airspy' ? 42 : 49.6;
+    agc.step = r.driver === 'airspy' ? 2 : 0.1;
+    agc.closest('label').firstChild.textContent = r.driver === 'airspy'
+      ? 'Guadagno automatico massimo (dB ≈, 2 per passo di linearità)' : 'Guadagno automatico massimo (dB)';
+  }
+}
+$('#devModel').onchange = async e => {
+  const t = e.target.value, prev = CFG.device.type || 'rtl_generic';
+  if (t === prev) return;
+  if (!confirm(`Passare a ${RX[t].label}? Le impostazioni di ${RX[prev].label} restano salvate nel suo profilo; ascolto e scansione si fermano e il ricevitore viene riaperto.`)) { e.target.value = prev; return; }
+  try {
+    const r = await api('POST', '/api/device/model', { type: t });
+    CFG.device = r.device; CFG.scan = r.scan;
+    fillSettings(); toast(`Ricevitore: ${RX[t].label}`, true);
+  } catch (_) { e.target.value = prev; }
+};
 function fillSettings() {
+  fillReceiver();
   for (const el of $$('form.setform [name]')) {
     const v = getPath(CFG, el.name);
     if (el.type === 'checkbox') el.checked = !!v;
@@ -872,6 +944,7 @@ $('#setForm').onsubmit = $('#setForm2').onsubmit = async e => {
   e.preventDefault();
   const out = { device: {}, scan: {}, listen: {}, decoder: { mode_args: {} }, recording: {} };
   for (const el of $$('form.setform [name]')) {
+    if (el.closest('label') && el.closest('label').hidden) continue;     // campi che non valgono per questo ricevitore
     const parts = el.name.split('.'); let v = el.type === 'checkbox' ? el.checked : el.value.trim();
     if (parts[0] === 'decoder' && (parts[1] === 'extra_args' || parts[1] === 'mode_args')) v = v ? v.split(/\s+/) : [];
     if (parts.length === 3) out[parts[0]][parts[1]][parts[2]] = v; else out[parts[0]][parts[1]] = v;
@@ -1945,7 +2018,7 @@ $$('.tabs button[data-tab]').forEach(b => b.onclick = () => {
 /* ---------------- avvio ---------------- */
 async function loadState() {
   const st = await api('GET', '/api/state');
-  CFG = st.config; MODES = st.modes;
+  CFG = st.config; MODES = st.modes; RX = st.receivers || {};
   if (st.version) { $('#ver').textContent = 'v' + st.version; APPVER = st.version; }
   renderStorage(st.storage);
   if ($('#dhState')) $('#dhState').textContent = st.digiham === 'ok'

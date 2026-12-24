@@ -64,8 +64,14 @@ DAB = [(227_360_000, 2.0)]
 class SimSDR:
     valid_gains_db = [0.0, 9.0, 19.7, 29.7, 38.6, 49.6]
 
-    def __init__(self):
-        self.sample_rate = 2_048_000
+    def __init__(self, model="rtl_generic"):
+        self.model = model
+        self.airspy = model == "airspy_mini"
+        if self.airspy:
+            # come devices.AirspyDevice: guadagno a passi di linearità (2 dB l'uno), I/Q già complessi a 12 bit
+            self.valid_gains_db = [round(k * 2.0, 1) for k in range(22)]
+            self.raw_is_iq = True
+        self.sample_rate = 3_000_000 if self.airspy else 2_048_000
         self.center_freq = 145_000_000
         self.gain = "auto"
         self.freq_correction = 0
@@ -79,6 +85,13 @@ class SimSDR:
         self._aprs = None
 
     def read_samples(self, n):
+        if self.airspy:
+            return self._airspy_iq(n)
+        # come la chiavetta: stessa scala e stessa quantizzazione a 8 bit della lettura continua
+        u = np.frombuffer(self.read_bytes(2 * n), dtype=np.uint8).astype(np.float32)
+        return (((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)) / 127.5).astype(np.complex64)
+
+    def read_samples_raw(self, n):
         fs = float(self.sample_rate)
         # ritmo reale
         now = time.monotonic()
@@ -140,9 +153,17 @@ class SimSDR:
         self._t += n / fs
         return x.astype(np.complex64)
 
+    def _airspy_iq(self, n):
+        """Campioni come li dà l'Airspy: guadagno applicato, fondo scala ±1, quantizzati a 12 bit."""
+        g = self.gain if isinstance(self.gain, (int, float)) else 34.0
+        # rumore circa 30 dB sotto il fondo scala al passo 17, come un Airspy con antenna
+        x = self.read_samples_raw(n) * (10 ** ((float(g) - 34.0) / 20.0) / 25.0)
+        q = lambda v: np.round(np.clip(v, -1.0, 2047 / 2048) * 2048) / 2048
+        return (q(x.real) + 1j * q(x.imag)).astype(np.complex64)
+
     def read_bytes(self, nbytes):
         """Come librtlsdr: campioni I/Q interleaved a 8 bit senza segno (cu8)."""
-        x = self.read_samples(nbytes // 2) / 3.0
+        x = self.read_samples_raw(nbytes // 2) / 3.0
         iq = np.empty(len(x) * 2, dtype=np.float32)
         iq[0::2], iq[1::2] = x.real, x.imag
         return np.clip(iq * 127.5 + 127.5, 0, 255).astype(np.uint8).tobytes()
@@ -153,10 +174,16 @@ class SimSDR:
         self._wall = None
         try:
             while not self._cancel:
-                callback(self.read_bytes(num_bytes), context)
+                if self.airspy:
+                    callback(self._airspy_iq(65536), context)
+                else:
+                    callback(self.read_bytes(num_bytes), context)
         finally:
             self._async = False
             self._wall = None
+
+    def set_bias_tee(self, on):
+        self.bias_tee = bool(on)
 
     def cancel_read_async(self):
         self._cancel = True

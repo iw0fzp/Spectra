@@ -2,6 +2,25 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Scelta del ricevitore e profili, cursore di sintonia (v7.29): in cima alle Impostazioni si sceglie il
+ricevitore: RTL-SDR generica (V2), RTL-SDR Blog V3 o Airspy Mini. Ogni modello ha il suo profilo (guadagno,
+guadagno automatico massimo, correzione PPM, bias-tee, campionamento, offset, taratura dell'S-meter): cambiando
+ricevitore il profilo di quello in uso viene salvato e quello del nuovo caricato, con valori iniziali adatti al
+modello. V3 e Airspy: comando del bias-tee. Airspy Mini: driver diretto sulla libreria ufficiale libairspy (nessun
+modulo da compilare), campionamento a 3 o 6 MS/s, campioni a 12 bit, guadagno sul profilo di linearità del
+costruttore gestito dal guadagno automatico di Spectra; dopo ogni cambio di frequenza vengono scartati i campioni
+ancora in viaggio sull'USB, così nessun segnale della frequenza precedente viene attribuito a quella nuova. La
+scansione e l'ascolto ricavano campionamenti e blocchi dal ricevitore scelto (con le RTL-SDR restano quelli di
+prima); in ascolto con l'Airspy un ricampionatore polifase porta i 3 MS/s a 240 kS/s con i ripiegamenti attenuati
+di 65 dB. Con l'Airspy la decodifica DMR risulta uguale a quella delle RTL-SDR e a 6 MS/s una passata dello
+scanner dura circa la metà. ACARS, DAB, ADS-B, radiosonde e registrazione IQ restano per ora solo con le RTL-SDR.
+L'installazione aggiunge libairspy e i permessi USB dell'Airspy. Nuovo cursore di sintonia sotto lo spettro: in
+ascolto sposta la frequenza dentro la banda già ricevuta cambiando solo la sintonia digitale, senza risintonizzare
+il ricevitore e senza buchi nell'audio; lo stesso vale per il clic sullo spettro. Corretto un blocco dello scanner:
+con un segnale tanto forte da saturare la chiavetta anche al guadagno minimo, la stessa finestra veniva rimisurata
+all'infinito; ora la scansione prosegue e resta l'avviso di saturazione. Il simulatore riproduce ogni modello di
+ricevitore e le letture della RTL-SDR come la chiavetta vera (8 bit, fondo scala).
+
 Tolta l'impronta dei trasmettitori (v7.28): la funzione introdotta nella 7.27 è stata eliminata e il programma
 torna come nella 7.26. All'avvio viene cancellato l'archivio dei trasmettitori che la 7.27 aveva creato; il
 registro resta intatto.

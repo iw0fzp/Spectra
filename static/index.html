@@ -14,7 +14,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.28</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.29</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -55,6 +55,7 @@
 </section>
 
 <canvas id="canvas" height="170"></canvas>
+<div id="tuneRow" class="tune-row" hidden title="Sintonia: sposta la frequenza d'ascolto dentro la banda mostrata, senza buchi nell'audio (frecce ← → della tastiera per passi fini)"><input id="tuneSlider" type="range" min="0" max="1" step="1250" aria-label="Sintonia"><span id="tuneVal" class="tune-val"></span></div>
 <div id="canvasLbl" class="canvas-lbl">&nbsp;</div>
 
 <nav class="tabs" id="mainTabs">
@@ -482,7 +483,14 @@
 <section id="tSet" class="tab">
   <details class="box sect" open>
     <summary>Impostazioni principali</summary>
+  <div class="form rxpick">
+    <label class="wide">Ricevitore<select id="devModel"></select></label>
+    <p id="devNote" class="hint wide"></p>
+  </div>
   <form id="setForm" class="form setform" novalidate>
+    <p class="hint wide" id="devProfHint">Le impostazioni qui sotto fanno parte del profilo del ricevitore scelto: ogni modello conserva le sue.</p>
+    <label class="check rx-bias" title="Manda 4,5 V sul cavo d'antenna per alimentare un preamplificatore. Lascialo spento se non c'è: con un'antenna in cortocircuito in continua (per esempio un loop o certi dipoli ripiegati) non fa danni alla chiavetta ma consuma inutilmente."><input type="checkbox" name="device.bias_tee"> Bias-tee (alimenta il preamplificatore d'antenna)</label>
+    <label class="rx-rate">Campionamento in scansione<select name="device.sample_rate"><option value="3000000">3 MS/s (meno carico)</option><option value="6000000">6 MS/s (banda doppia)</option></select></label>
     <label title="auto: Spectra sceglie il guadagno sintonia per sintonia, il più alto che non satura la chiavetta (scende solo vicino ai segnali forti). Un numero: guadagno fisso in dB.">Guadagno (dB o "auto")<input name="device.gain"></label>
     <label title="Con il guadagno automatico: valore massimo. Più in alto crescono i disturbi dalle stazioni forti fuori banda (radio FM, TV).">Guadagno automatico massimo (dB)<input name="device.agc_max_db" type="number" step="0.1" min="0" max="49.6"></label>
     <div class="wide gainfind">
