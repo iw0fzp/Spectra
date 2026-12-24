@@ -60,6 +60,12 @@ def _aprs_audio():
 # multiplex DAB simulati: (frequenza Hz, ampiezza)
 DAB = [(227_360_000, 2.0)]
 
+# canale FM condiviso da più stazioni che si alternano (per provare l'impronta dei trasmettitori):
+# (scostamento della portante Hz, tono CTCSS Hz o None, deviazione della voce Hz, ampiezza)
+MULTI_FREQ = 145_587_500
+MULTI = [(-240.0, 88.5, 2200.0, 0.9), (35.0, 88.5, 3400.0, 0.35), (60.0, None, 2600.0, 0.6)]
+MULTI_SLOT = 9.0            # secondi per turno: 7 di trasmissione e 2 di pausa
+
 
 class SimSDR:
     valid_gains_db = [0.0, 9.0, 19.7, 29.7, 38.6, 49.6]
@@ -128,6 +134,20 @@ class SimSDR:
                 continue
             beta = 2500.0 / tone
             ph = 2 * np.pi * df * t + beta * np.sin(2 * np.pi * tone * t)
+            x += amp * np.exp(1j * ph)
+        df = MULTI_FREQ - self.center_freq + MULTI_FREQ * (float(self.freq_correction) - self.ppm_error) * 1e-6
+        slot = int(wall // MULTI_SLOT)
+        if abs(df) < fs * 0.45 and (wall % MULTI_SLOT) < MULTI_SLOT - 2.0:
+            off, ctcss, dev, amp = MULTI[(slot * 7 + slot // 3) % len(MULTI)]
+            # «voce»: due toni che cambiano lentamente, con sillabe
+            tt = t % 20.0
+            v = np.sin(2 * np.pi * (500 + 150 * np.sin(1.3 * tt)) * tt) + 0.6 * np.sin(2 * np.pi * (1300 + 200 * np.sin(0.7 * tt)) * tt)
+            v *= (0.5 + 0.5 * np.sin(2 * np.pi * 4.0 * t)) ** 2
+            inst = df + off + dev * v / 1.6
+            if ctcss:
+                inst = inst + 500.0 * np.sin(2 * np.pi * ctcss * t)
+            ph = getattr(self, "_mph", 0.0) + 2 * np.pi * np.cumsum(inst) / fs
+            self._mph = float(ph[-1] % (2 * np.pi))
             x += amp * np.exp(1j * ph)
         for f, amp in DAB:
             df = f - self.center_freq

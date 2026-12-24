@@ -14,7 +14,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.26</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.27</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -43,6 +43,7 @@
   </div>
   <div id="dCalls" class="calls"></div>
   <div id="dCw" class="cwline" hidden><span id="cwMeta" class="cwmeta"></span><span id="cwText" class="cwtext"></span><button id="btnCwClear" class="cwclear" title="Cancella il testo">✕</button></div>
+  <div id="dTx" class="txline" hidden title="Impronta del trasmettitore: chi sta trasmettendo, riconosciuto dalle caratteristiche della sua radio"><span id="txName" class="txname"></span><span id="txMeta" class="txmeta"></span></div>
   <div id="dInfo" class="info">&nbsp;</div>
   <div id="clipWarn" class="row warnrow" hidden><span id="clipTxt"></span> <button id="btnClipFix">Trova il guadagno giusto</button></div>
   <div id="afcSug" class="row" hidden><span id="afcSugTxt" class="muted"></span> <button id="btnAfcApply">Applica</button></div>
@@ -74,6 +75,7 @@
   <button data-tab="tAprs">APRS</button>
   <button data-tab="tSonde">Radiosonde</button>
   <button data-tab="tDec">Decoder</button>
+  <button data-tab="tTx">Trasmettitori</button>
 </nav>
 
 <!-- ASCOLTO -->
@@ -271,6 +273,21 @@
 </section>
 
 <!-- ALIAS E ID -->
+<section id="tTx" class="tab">
+  <h3>Trasmettitori riconosciuti</h3>
+  <p class="hint">Ogni radio ha un'impronta propria: lo scostamento del suo oscillatore dalla frequenza nominale (stabile, di solito tra qualche decina e qualche centinaio di Hz), il tono subaudio, la deviazione della modulazione, il livello con cui arriva. Spectra la misura a ogni trasmissione e raggruppa le trasmissioni di ogni frequenza per trasmettitore: così sai chi sta parlando anche quando non c'è nessun identificativo, e nel DMR propone l'ID più probabile quando non si decodifica. Dai un nome a un trasmettitore e comparirà nel registro, anche nelle righe già registrate.</p>
+  <p class="hint">Su un ripetitore tutte le stazioni escono con la stessa portante: lì l'impronta riconosce il ripetitore (utile quando più ripetitori condividono la frequenza). Le singole stazioni si distinguono in diretta o ascoltando la frequenza d'ingresso. Con una chiavetta senza oscillatore compensato (TCXO) gli scostamenti si spostano un poco quando si scalda: Spectra stima e corregge da sola questa deriva comune.</p>
+  <div class="row"><span id="txInfo" class="muted"></span>
+    <label>Frequenza<select id="txFreq"><option value="">tutte</option></select></label>
+    <button id="btnTxReload">Aggiorna</button>
+    <button id="btnTxClear" class="danger">Dimentica tutti</button>
+  </div>
+  <div class="tablewrap"><table class="grid" id="txTable">
+    <thead><tr><th>Trasmettitore</th><th>Frequenza</th><th>Portante</th><th>Tono</th><th>Deviazione</th><th>Livello</th><th>Volte</th><th>Ultima</th><th>ID</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+</section>
+
 <section id="tAlias" class="tab">
   <div class="cols">
     <div>
@@ -638,6 +655,7 @@
     <label>Margine dello squelch automatico (dB)<input name="listen.auto_margin_db" type="number" step="0.5" min="1" max="15"></label>
     <label>Guadagno audio FM<input name="listen.audio_gain" type="number" step="0.1"></label>
     <label class="check" title="Nei modi digitali misura di quanto il segnale è fuori centro e lo ricentra da solo: utile con le chiavette senza TCXO"><input type="checkbox" name="listen.afc"> AFC: ricentra la frequenza nei modi digitali</label>
+    <label class="check" title="Riconosce chi sta trasmettendo dalle caratteristiche della sua radio (scostamento della portante, tono, deviazione): vedi Altro → Trasmettitori"><input type="checkbox" name="listen.fingerprint"> Impronta dei trasmettitori</label>
     <label>Correzione AFC massima (kHz)<input name="listen.afc_max_khz" type="number" step="0.5" min="1" max="12"></label>
     <h3 class="wide">Decoder DMR</h3>
     <label title="dsd-fme decodifica tutti i modi digitali. digiham è il decoder DMR di OpenWebRX: se scelto, si usa per DMR e DMR diretto; gli altri modi e l'AUTO restano a dsd-fme">Decoder per il DMR<select name="decoder.engine"><option value="dsd-fme">dsd-fme</option><option value="digiham">digiham (OpenWebRX)</option></select></label>

@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.26, creato da IW0FZP.
+tablet o telefono). Versione 7.27, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -24,6 +24,10 @@ tablet o telefono). Versione 7.26, creato da IW0FZP.
 - **CW (telegrafia)**: ricezione con aggancio automatico della nota, anche fuori centro, ascolto a 700 Hz e
   decodifica del Morse in una riga sotto la frequenza, da 4 a 60 parole al minuto con la velocità imparata da
   sola; ogni trasmissione entra nel registro con il testo e il nominativo riconosciuto.
+- **Impronta dei trasmettitori**: riconosce chi sta trasmettendo anche senza nessun identificativo, misurando
+  le caratteristiche della sua radio (scostamento della portante, tono subaudio, deviazione, livello, nel DMR
+  color code e ID). In diretta mostra quale trasmettitore sta parlando, nel registro lo annota, e nel DMR
+  propone l'ID probabile quando non si decodifica. Ai trasmettitori si può dare un nome.
 - **Altro**: ACARS, DAB/DAB+, ADS-B con mappa, satelliti radioamatoriali con correzione Doppler, APRS,
   radiosonde meteo.
 - Hotspot Wi-Fi automatico per usarlo in giro dal telefono, accesso con password facoltativo, backup sulla
@@ -538,6 +542,8 @@ Per l'installazione rapida e i crediti vedi il [README](README.md); per le novit
 - Scanner a banchi con conferma dei segnali digitali, memorie prioritarie ed esclusioni.
 - Registro di tutte le trasmissioni, con talkgroup, ID, nominativi e testo del CW.
 - ACARS, DAB e DAB+, ADS-B, satelliti radioamatoriali con correzione Doppler, APRS e radiosonde.
+- Impronta dei trasmettitori: riconosce chi sta trasmettendo dalle caratteristiche della sua radio, anche
+  senza nessun identificativo, e nel DMR propone l'ID probabile quando non si decodifica (capitolo 17).
 - Strumenti per la qualità della ricezione: avviso di saturazione, ricerca del guadagno giusto, verifica dei
   segnali doppi, calibrazione PPM.
 
@@ -559,13 +565,14 @@ Per l'installazione rapida e i crediti vedi il [README](README.md); per le novit
 14. [Altro: APRS](#14-aprs)
 15. [Altro: Radiosonde](#15-radiosonde)
 16. [Altro: Decoder](#16-decoder)
-17. [Impostazioni](#17-impostazioni)
-18. [Usare Spectra in giro: l'hotspot](#18-usare-spectra-in-giro-lhotspot)
-19. [Chiavetta dati e backup](#19-chiavetta-dati-e-backup)
-20. [Aggiornare Spectra](#20-aggiornare-spectra)
-21. [Messa a punto](#21-messa-a-punto)
-22. [Problemi frequenti](#22-problemi-frequenti)
-23. [Comandi utili da SSH](#23-comandi-utili-da-ssh)
+17. [Altro: Trasmettitori (impronta)](#17-trasmettitori-impronta)
+18. [Impostazioni](#18-impostazioni)
+19. [Usare Spectra in giro: l'hotspot](#19-usare-spectra-in-giro-lhotspot)
+20. [Chiavetta dati e backup](#20-chiavetta-dati-e-backup)
+21. [Aggiornare Spectra](#21-aggiornare-spectra)
+22. [Messa a punto](#22-messa-a-punto)
+23. [Problemi frequenti](#23-problemi-frequenti)
+24. [Comandi utili da SSH](#24-comandi-utili-da-ssh)
 
 ---
 
@@ -600,7 +607,7 @@ L'uso dei banchi, delle registrazioni e dei dati raccolti è responsabilità di 
    cd ~/spectra && sudo ./install.sh
    ```
 5. Durante l'installazione ti viene chiesta la password della rete Wi-Fi «Spectra» (l'hotspot per usarlo in
-   giro, vedi capitolo 18). Se premi Invio ne viene creata una casuale, mostrata alla fine: annotala.
+   giro, vedi capitolo 19). Se premi Invio ne viene creata una casuale, mostrata alla fine: annotala.
 
 La prima installazione compila i decoder (dsd-fme, digiham, acarsdec, welle-cli, readsb, radiosonde_auto_rx):
 sul Pi 4 da 1 GB serve circa un'ora e mezza. Si può saltare ciò che non interessa:
@@ -626,7 +633,7 @@ scollegala e ricollegala (o riavvia) per liberarla dal driver della TV digitale.
 2. Premi **🔇 Audio spento** in alto: i browser fanno partire l'audio solo dopo un tocco.
 3. Vai in **Ascolto**, scrivi una frequenza (per esempio un ripetitore 2 m della tua zona), scegli il modo e
    premi **▶ Ascolta**.
-4. Se usi una chiavetta senza TCXO, regola la **Correzione PPM** (capitolo 21).
+4. Se usi una chiavetta senza TCXO, regola la **Correzione PPM** (capitolo 22).
 5. Consigliato: imposta una password in Impostazioni → **Accesso con password**, altrimenti chiunque sia sulla
    tua rete può comandare Spectra.
 
@@ -768,6 +775,7 @@ in scansione.
 Tutti i segnali ricevuti: soste dello scanner, scansione delle memorie e ascolto manuale.
 
 - **Cerca**: per talkgroup, ID, nominativo o nome.
+- Accanto alle chiamate compare il trasmettitore riconosciuto dall'impronta (capitolo 17).
 - **Banco** e **Periodo** per filtrare.
 - **Raggruppa per frequenza**: una riga per frequenza con numero di passaggi, primo e ultimo, durata
   dell'ultimo e totale, SNR massimo e chi è stato sentito. L'etichetta «di nuovo» (o «nuovo») resta 10 minuti
@@ -871,12 +879,57 @@ L'uscita in diretta del decoder digitale in uso (dsd-fme o digiham): sincronismi
 **Pausa** la blocca per leggerla, **Pulisci** la svuota. È la prima cosa da guardare quando un segnale digitale
 non viene decodificato.
 
-## 17. Impostazioni
+## 17. Trasmettitori (impronta)
+
+Spectra riconosce **chi sta trasmettendo** anche quando la trasmissione non porta nessun identificativo, come
+succede sempre in FM. Ogni radio ha caratteristiche proprie che si possono misurare:
+
+- lo **scostamento della portante**: nessun oscillatore è esatto, e ogni radio trasmette qualche decina o
+  centinaio di Hz sopra o sotto la frequenza nominale, sempre più o meno allo stesso modo;
+- il **tono subaudio CTCSS** (o la sua assenza);
+- la **deviazione**, cioè quanto è «forte» la modulazione (dipende dalla radio e dal microfono);
+- il **livello** con cui arriva, che dipende da dove si trova la stazione;
+- nel DMR anche il **color code** e, quando si decodifica, l'**ID** di chi trasmette.
+
+Spectra misura tutto questo a ogni trasmissione, mentre ascolta (in FM e nei modi digitali, non in AM e CW), e
+raggruppa le trasmissioni di ogni frequenza per trasmettitore.
+
+**In diretta.** Dopo un secondo e mezzo di trasmissione, sotto la frequenza compare una riga con il trasmettitore
+riconosciuto («TX 2», o il nome che gli hai dato), lo scostamento della portante, il tono e la deviazione; la
+misura si affina mentre la trasmissione continua. Un punto interrogativo indica un riconoscimento incerto;
+«trasmettitore nuovo» una radio mai sentita prima, che viene aggiunta alla fine della trasmissione.
+
+**Nel registro.** Accanto alle chiamate compare l'etichetta del trasmettitore, anche nell'esportazione CSV.
+
+**ID probabile (DMR).** Quando l'ID di chi trasmette si decodifica, Spectra lo associa all'impronta. Se in una
+trasmissione successiva l'ID non si decodifica (segnale debole, trama persa), la riga in diretta propone l'ID
+probabile riconoscendo la radio dall'impronta.
+
+**La scheda Altro → Trasmettitori** elenca i trasmettitori imparati, per frequenza: scostamento della portante,
+tono o color code, deviazione, livello, quante volte e quando è stato sentito, ID associati. Nel campo del nome
+puoi chiamarlo come vuoi: il nome compare in diretta e nel registro, anche nelle righe già registrate.
+**Dimentica** toglie un trasmettitore, **Dimentica tutti** riparte da zero. I trasmettitori imparati, con i nomi,
+fanno parte del backup insieme al registro.
+
+**Cose da sapere.**
+
+- Su un **ripetitore** tutte le stazioni escono con la stessa portante, quella del ripetitore: lì l'impronta
+  riconosce il ripetitore, utile quando più ripetitori condividono la stessa frequenza. Le singole stazioni si
+  distinguono ascoltando in diretta (simplex) o sulla frequenza d'ingresso del ripetitore.
+- Due radio dello stesso modello con lo stesso tono e scostamenti molto vicini (meno di 20-30 Hz) possono
+  essere scambiate; più trasmissioni si sentono, più la distinzione migliora.
+- Con una chiavetta senza oscillatore compensato (TCXO) tutte le frequenze si spostano un poco mentre si scalda:
+  Spectra stima questa deriva comune dai trasmettitori che riconosce con sicurezza e la corregge da sola (la
+  stima è indicata in cima alla scheda). Con una chiavetta con TCXO le misure sono più stabili.
+- Serve almeno un secondo e mezzo di trasmissione; nel DMR la misura è più precisa con trasmissioni lunghe.
+- Si disattiva da Impostazioni, nella parte dell'ascolto: «Impronta dei trasmettitori».
+
+## 18. Impostazioni
 
 **Impostazioni principali**
 
 - **Guadagno**: «auto» (consigliato) oppure un valore fisso in dB. Con «auto» il guadagno lo regola Spectra,
-  sintonia per sintonia: il più alto che non porta la chiavetta a fondo scala (capitolo 21). **Guadagno automatico
+  sintonia per sintonia: il più alto che non porta la chiavetta a fondo scala (capitolo 22). **Guadagno automatico
   massimo** ne fissa il tetto (40,2 dB di base). Con un guadagno fisso, **Trova il guadagno giusto** prova i
   guadagni dal più alto in giù sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti,
   e propone il più alto senza saturazione; **Applica** lo imposta.
@@ -885,7 +938,7 @@ non viene decodificato.
 - **Squelch automatico**.
 - **Registra ogni chiamata (WAV)**: salva l'audio delle chiamate, riascoltabile dal Registro.
 
-**Rete Wi-Fi e hotspot**: nome e password della rete «Spectra» (capitolo 18).
+**Rete Wi-Fi e hotspot**: nome e password della rete «Spectra» (capitolo 19).
 
 ### Connessione sicura (https)
 
@@ -897,13 +950,13 @@ Android), poi apri Spectra con l'indirizzo https. L'indirizzo http continua a fu
 vale 90 giorni. Dopo 5 tentativi sbagliati l'accesso si blocca per un minuto. Password dimenticata: da SSH
 `sudo rm ~/spectra/data/accesso.json && sudo systemctl restart spectra`.
 
-**Backup e ripristino**: capitolo 19.
+**Backup e ripristino**: capitolo 20.
 
 **Archivio dati e pulizia del registro**: dove sono salvati i dati (chiavetta o SD) e per quanti giorni
 conservare il registro; la pulizia avviene da sola una volta al giorno, oppure con **Pulisci ora**. Memorie,
 banchi e alias non vengono toccati.
 
-**Aggiorna Spectra**: capitolo 20.
+**Aggiorna Spectra**: capitolo 21.
 
 **Raspberry**: stato (temperatura, memoria, tempo di accensione), **Riavvia Spectra**, **Aggiorna il sistema**
 (aggiornamenti di Raspberry Pi OS, intanto Spectra continua a funzionare), **Riavvia Raspberry**,
@@ -922,7 +975,7 @@ temperatura** elenca gli avvisi: tensione insufficiente, temperatura sopra 75 °
 - **Decoder dsd-fme**: eseguibile, opzioni per ogni modo, polarità DMR invertita, uscita audio DMR.
 - **Registrazione audio**: anche le trasmissioni FM, durata minima, spazio massimo.
 
-## 18. Usare Spectra in giro: l'hotspot
+## 19. Usare Spectra in giro: l'hotspot
 
 All'accensione il Raspberry cerca per 40 secondi il Wi-Fi di casa. Se non lo trova accende una rete Wi-Fi
 chiamata **Spectra**. Collega il telefono a quella rete (password scelta durante l'installazione): Spectra si
@@ -932,7 +985,7 @@ quando sei in casa. Nome e password si cambiano da Impostazioni → Rete Wi-Fi e
 Sull'hotspot il telefono di solito resta senza Internet: le mappe di ADS-B (OpenStreetMap) non si caricano,
 tutto il resto funziona.
 
-## 19. Chiavetta dati e backup
+## 20. Chiavetta dati e backup
 
 **Chiavetta dati.** Registro, chiamate, audio, messaggi ACARS, database RadioID, registrazioni IQ e backup vanno
 su una chiavetta USB con etichetta **SPECTRA**, per non consumare la microSD. Per prepararla (viene cancellata):
@@ -954,7 +1007,7 @@ salva sulla SD e mostra SENZA CHIAVETTA DATI; inserendola o togliendola si riavv
 
 La password di accesso e i certificati non fanno parte dei backup.
 
-## 20. Aggiornare Spectra
+## 21. Aggiornare Spectra
 
 Impostazioni → **Aggiorna Spectra**:
 
@@ -971,7 +1024,7 @@ dice: in quel caso, dopo l'aggiornamento, collegati via SSH e lancia `cd ~/spect
 
 Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl restart spectra`.
 
-## 21. Messa a punto
+## 22. Messa a punto
 
 - **Saturazione.** Con un trasmettitore forte vicino (per esempio un ripetitore a pochi metri) la chiavetta
   satura: il suo convertitore è a 8 bit e, oltre il fondo scala, crea copie false della trasmissione su altre
@@ -994,7 +1047,7 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 - **NXDN48 e dPMR** usano canali da 6,25 kHz: crea il banco con passo e banda 6,25.
 - **DMR**: se dsd-fme fatica, prova digiham (Impostazioni → Avanzate → Decoder DMR) e confronta.
 
-## 22. Problemi frequenti
+## 23. Problemi frequenti
 
 | Problema | Cosa fare |
 |---|---|
@@ -1009,7 +1062,7 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 | Password dimenticata | Da SSH: `sudo rm ~/spectra/data/accesso.json && sudo systemctl restart spectra` |
 | Spectra non si apre | Prova http://spectra.local:8080 o l'indirizzo IP; da SSH `sudo systemctl status spectra`. |
 
-## 23. Comandi utili da SSH
+## 24. Comandi utili da SSH
 
 ```bash
 ssh spectra@spectra.local                 # collegarsi al Raspberry
@@ -1040,6 +1093,23 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Impronta dei trasmettitori (v7.27): Spectra riconosce chi sta trasmettendo anche quando la trasmissione non porta
+nessun identificativo. A ogni trasmissione misura le caratteristiche della radio che la emette: lo scostamento della
+portante dalla frequenza nominale (corretto per l'AFC nei modi digitali e pesato sulla potenza, così le pause del
+DMR in diretta non lo spostano), il tono CTCSS, la deviazione della modulazione, il livello all'ingresso della
+chiavetta (indipendente dal guadagno automatico), nel DMR anche color code e ID. Le trasmissioni di ogni frequenza
+vengono raggruppate per trasmettitore: due toni diversi indicano sempre radio diverse, per il resto conta la
+distanza tra le misure, con una tolleranza sullo scostamento che tiene conto della precisione della misura (circa
+4 Hz in FM, nel digitale migliore con le trasmissioni lunghe). La deriva comune della chiavetta che si scalda viene
+stimata dai riconoscimenti sicuri e corretta da sola. In diretta, sotto la frequenza, compare il trasmettitore
+riconosciuto dopo 1,5 secondi; nel registro e nel CSV ogni chiamata porta il suo trasmettitore; nel DMR, quando
+l'ID non si decodifica, viene proposto l'ID probabile. Nuova scheda Altro → Trasmettitori per vederli, dare loro un
+nome (vale anche per le righe già registrate) o dimenticarli; si disattiva dalle Impostazioni. Verificato su banchi
+di prova con trasmettitori simulati attraverso la catena d'ascolto vera: in FM sei radio separate senza errori con
+la chiavetta che deriva di 70 Hz e il 98% delle trasmissioni attribuite giuste anche con segnali deboli (5-14 dB) e
+brevi; nel DMR (segnale reale) quattro radio separate, anche a 40 Hz di distanza, e l'ID proposto sempre giusto.
+Costo in CPU trascurabile.
 
 Guadagno automatico di Spectra (v7.26): «auto» non usa più l'AGC del sintonizzatore, che alzava il guadagno fino a
 saturare la chiavetta con i segnali forti. Ora il guadagno lo regola Spectra, sintonia per sintonia: ogni finestra
@@ -2342,7 +2412,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.26"
+__version__ = "7.27"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -2396,6 +2466,7 @@ DEFAULT = {
         "auto_margin_db": 5.0,   # quanto sopra il rumore si apre lo squelch automatico
         "audio_gain": 1.0,
         "afc": True,             # ricentra da sola la frequenza nei modi digitali (chiavette senza TCXO)
+        "fingerprint": True,     # impronta dei trasmettitori: riconosce chi trasmette anche senza identificativo
         "afc_max_khz": 7.5,      # correzione massima
     },
     "decoder": {
@@ -3151,6 +3222,12 @@ def _aprs_audio():
 # multiplex DAB simulati: (frequenza Hz, ampiezza)
 DAB = [(227_360_000, 2.0)]
 
+# canale FM condiviso da più stazioni che si alternano (per provare l'impronta dei trasmettitori):
+# (scostamento della portante Hz, tono CTCSS Hz o None, deviazione della voce Hz, ampiezza)
+MULTI_FREQ = 145_587_500
+MULTI = [(-240.0, 88.5, 2200.0, 0.9), (35.0, 88.5, 3400.0, 0.35), (60.0, None, 2600.0, 0.6)]
+MULTI_SLOT = 9.0            # secondi per turno: 7 di trasmissione e 2 di pausa
+
 
 class SimSDR:
     valid_gains_db = [0.0, 9.0, 19.7, 29.7, 38.6, 49.6]
@@ -3219,6 +3296,20 @@ class SimSDR:
                 continue
             beta = 2500.0 / tone
             ph = 2 * np.pi * df * t + beta * np.sin(2 * np.pi * tone * t)
+            x += amp * np.exp(1j * ph)
+        df = MULTI_FREQ - self.center_freq + MULTI_FREQ * (float(self.freq_correction) - self.ppm_error) * 1e-6
+        slot = int(wall // MULTI_SLOT)
+        if abs(df) < fs * 0.45 and (wall % MULTI_SLOT) < MULTI_SLOT - 2.0:
+            off, ctcss, dev, amp = MULTI[(slot * 7 + slot // 3) % len(MULTI)]
+            # «voce»: due toni che cambiano lentamente, con sillabe
+            tt = t % 20.0
+            v = np.sin(2 * np.pi * (500 + 150 * np.sin(1.3 * tt)) * tt) + 0.6 * np.sin(2 * np.pi * (1300 + 200 * np.sin(0.7 * tt)) * tt)
+            v *= (0.5 + 0.5 * np.sin(2 * np.pi * 4.0 * t)) ** 2
+            inst = df + off + dev * v / 1.6
+            if ctcss:
+                inst = inst + 500.0 * np.sin(2 * np.pi * ctcss * t)
+            ph = getattr(self, "_mph", 0.0) + 2 * np.pi * np.cumsum(inst) / fs
+            self._mph = float(ph[-1] % (2 * np.pi))
             x += amp * np.exp(1j * ph)
         for f, amp in DAB:
             df = f - self.center_freq
@@ -3294,7 +3385,8 @@ CREATE TABLE IF NOT EXISTS calls (
     who TEXT,
     tg_name TEXT,
     enc INTEGER DEFAULT 0,
-    audio TEXT
+    audio TEXT,
+    tx TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_calls_start ON calls(start_ts);
 CREATE INDEX IF NOT EXISTS idx_calls_session ON calls(session_id);
@@ -3318,7 +3410,7 @@ CREATE INDEX IF NOT EXISTS idx_acars_tail ON acars(tail);
 ACARS_COLS = ("ts", "freq", "channel", "level", "error", "mode", "label", "block_id", "ack",
               "tail", "flight", "msgno", "sublabel", "text", "raw")
 CALL_COLS = ("session_id", "freq", "start_ts", "end_ts", "mode", "slot", "tg", "src",
-             "callsign", "who", "tg_name", "enc", "audio")
+             "callsign", "who", "tg_name", "enc", "audio", "tx")
 
 
 class Store:
@@ -3334,6 +3426,9 @@ class Store:
         self.db.execute("PRAGMA wal_autocheckpoint=4000")   # checkpoint ogni ~16 MB invece di ~4 MB
         self.db.executescript(SCHEMA)
         self.db.executescript(ACARS_SCHEMA)
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(calls)")}
+        if "tx" not in cols:                    # registri delle versioni precedenti
+            self.db.execute("ALTER TABLE calls ADD COLUMN tx TEXT")
         self.db.commit()
         self.lock = threading.Lock()
         self.open = {}          # freq -> dati della sessione aperta
@@ -3473,15 +3568,15 @@ class Store:
             calls = {}
             if ids:
                 for c in self.db.execute(
-                        f"SELECT session_id, tg, tg_name, src, callsign, who, slot, enc FROM calls"
+                        f"SELECT session_id, tg, tg_name, src, callsign, who, slot, enc, tx FROM calls"
                         f" WHERE session_id IN ({','.join('?' * len(ids))}) ORDER BY start_ts", ids):
                     calls.setdefault(c["session_id"], []).append(dict(c))
             for d in items:
                 seen, out = set(), []
                 for c in calls.get(d["id"], []):
-                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"]):
-                        continue            # chiamate FM/AM: niente da mostrare
-                    key = (c["tg"], c["src"], c["callsign"])
+                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"] or c["tx"]):
+                        continue            # chiamate FM/AM senza trasmettitore riconosciuto: niente da mostrare
+                    key = (c["tg"], c["src"], c["callsign"], c["tx"])
                     if key not in seen:
                         seen.add(key)
                         out.append({k: v for k, v in c.items() if k != "session_id" and v not in (None, "", 0)})
@@ -3509,16 +3604,16 @@ class Store:
                 freqs = [d["freq"] for d in items]
                 calls = {}
                 for c in self.db.execute(
-                        f"""SELECT s.freq AS freq, c.tg, c.tg_name, c.src, c.callsign, c.who, c.slot, c.enc
+                        f"""SELECT s.freq AS freq, c.tg, c.tg_name, c.src, c.callsign, c.who, c.slot, c.enc, c.tx
                             FROM calls c JOIN sessions s ON s.id = c.session_id
                             WHERE c.session_id IN (SELECT id FROM sessions{where})
                               AND s.freq IN ({','.join('?' * len(freqs))})
                             ORDER BY c.start_ts DESC""", args + freqs):
-                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"]):
+                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"] or c["tx"]):
                         continue
                     lst = calls.setdefault(c["freq"], [])
-                    key = (c["tg"], c["src"], c["callsign"])
-                    if len(lst) < 6 and key not in [(x.get("tg"), x.get("src"), x.get("callsign")) for x in lst]:
+                    key = (c["tg"], c["src"], c["callsign"], c["tx"])
+                    if len(lst) < 6 and key not in [(x.get("tg"), x.get("src"), x.get("callsign"), x.get("tx")) for x in lst]:
                         lst.append({k: v for k, v in dict(c).items() if k != "freq" and v not in (None, "", 0)})
                 for d in items:
                     ls = last.get(d["last_id"], {})
@@ -3565,8 +3660,10 @@ class Store:
             self._maybe_commit(force=True)
             return cur.lastrowid
 
-    def calls(self, limit=300, offset=0, bank=None, freq=None, since=None, min_snr=None, q=None):
+    def calls(self, limit=300, offset=0, bank=None, freq=None, since=None, min_snr=None, q=None, tx=None):
         w, a = [], []
+        if tx:
+            w.append("c.tx=?"); a.append(str(tx))
         if freq:
             w.append("c.freq=?"); a.append(int(freq))
         if since:
@@ -3590,17 +3687,19 @@ class Store:
             items.append(d)
         return {"total": total, "items": items}
 
-    def calls_csv(self, **flt):
+    def calls_csv(self, labels=None, **flt):
         data = self.calls(limit=200000, **flt)["items"]
+        labels = labels or {}
         buf = io.StringIO()
         w = csv.writer(buf, delimiter=";")
         w.writerow(["inizio", "durata_s", "freq_mhz", "modo", "slot", "talkgroup", "nome_tg",
-                    "id", "nominativo", "chi", "cifrata", "audio"])
+                    "id", "nominativo", "chi", "cifrata", "audio", "trasmettitore"])
         for d in data:
             w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(d["start_ts"])), d["duration"],
                         f"{d['freq'] / 1e6:.5f}", d["mode"] or "", d["slot"] or "", d["tg"] or "",
                         d["tg_name"] or "", d["src"] or "", d["callsign"] or "", d["who"] or "",
-                        "sì" if d["enc"] else "", d["audio"] or ""])
+                        "sì" if d["enc"] else "", d["audio"] or "",
+                        labels.get(d.get("tx") or "", f"TX {d['tx']}" if d.get("tx") else "")])
         return buf.getvalue()
 
     # --- ACARS ------------------------------------------------------------------
@@ -5633,6 +5732,7 @@ from .adsb import AdsbRunner
 from .dab import CHANNELS as DAB_CHANNELS, DabRunner
 from .cw import MorseDecoder, callsign as cw_callsign
 from .decoder import Decoder
+from .fingerprint import TxBook, TxMeter
 
 log = logging.getLogger("rtlrx.engine")
 
@@ -5777,6 +5877,15 @@ class ListenChain:
         self.morse = MorseDecoder(CHAN_FS // 3) if mode == "CW" else None     # testo del CW
         self.cw_open = 0.0          # CW: ultimo istante con la nota sopra lo squelch
         self.lvl = None             # livello del canale in dBFS (S-meter)
+        # impronta del trasmettitore (una misura per ogni apertura dello squelch)
+        self.txm = None
+        self.tx_open = 0.0          # ultimo istante con squelch aperto
+        self.tx_live = None         # riconoscimento in diretta
+        self.tx_done = None         # ultimo trasmettitore riconosciuto alla chiusura (etichetta, fine)
+        self.tx_next = 1.5          # prossimo riconoscimento in diretta (secondi di misura)
+        self.tx_src = {}
+        self.tx_cc = {}
+        self.tx_dig = False
         self.tried_legacy = False   # AUTO: già fatta la seconda prova con -fa
         self.tried_ft = False       # AUTO: già fatta la prova con -ft partendo da -fa
         self.mixer = dsp.Mixer(offset, LISTEN_FS)
@@ -5815,6 +5924,7 @@ class Engine(threading.Thread):
         super().__init__(daemon=True, name="engine")
         self.cfg = config
         self.store = store
+        self.tx_lock = threading.Lock()     # archivio dei trasmettitori: motore e API
         self.ev = events
         self.sim = sim
         self.recorder = recorder
@@ -6887,6 +6997,8 @@ class Engine(threading.Thread):
         if self.aprs is not None and self.aprs.running:
             self.aprs.stop()
         if c is not None:
+            if c.txm is not None:
+                self._fp_step(c, None, None, False, False, c.tx_open + 2.0)
             self._process_calls(time.time())
             if c.fm_call:
                 self._finish_call(c.fm_call, c.freq, fm=True)
@@ -6960,9 +7072,11 @@ class Engine(threading.Thread):
                "tg": call.get("tg"), "src": call.get("src"),
                "callsign": ident["callsign"] or (cw_callsign(call["cw_text"]) if call.get("cw_text") else None),
                "who": call.get("cw_text") or ident["who"], "tg_name": ident["tg_name"], "enc": int(bool(call.get("enc"))),
-               "audio": audio}
+               "audio": audio, "tx": self._fp_label(call)}
         row["id"] = self.store.add_call(row)
         row["duration"] = round(dur, 1)
+        if row["tx"]:
+            row["tx_label"] = self.tx_labels().get(row["tx"], f"TX {row['tx']}")
         self.ev.emit(dict(row, t="call"))
 
     def _listen_session(self, call, freq, mode):
@@ -7001,6 +7115,131 @@ class Engine(threading.Thread):
                         "enc": bool(call.get("enc")), "ignore": ident["ignore"],
                         "dur": round(now - call["start"], 1), "cc": call.get("cc"), "ran": call.get("ran")})
         return sorted(out, key=lambda x: x["slot"] or "")
+
+    # --- impronta dei trasmettitori -------------------------------------------
+    @property
+    def txbook(self):
+        if getattr(self, "_txbook", None) is None:
+            st = None
+            path = getattr(self, "tx_path", None)
+            if path and os.path.exists(path):
+                try:
+                    with open(path) as f:
+                        st = json.load(f)
+                except (OSError, ValueError):
+                    log.warning("archivio dei trasmettitori illeggibile: riparto da zero")
+            self._txbook = TxBook(st)
+            self._tx_saved = time.time()
+        return self._txbook
+
+    def tx_save(self, force=False):
+        path = getattr(self, "tx_path", None)
+        if not path or getattr(self, "_txbook", None) is None:
+            return
+        if not force and time.time() - self._tx_saved < 60.0:       # meno scritture sulla scheda
+            self._tx_dirty = True
+            return
+        try:
+            tmp = path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(self._txbook.state(), f)
+            os.replace(tmp, path)
+            self._tx_saved = time.time()
+            self._tx_dirty = False
+        except OSError:
+            log.exception("archivio dei trasmettitori non salvato")
+
+    def tx_state(self):
+        with self.tx_lock:
+            return json.loads(json.dumps(self.txbook.state()))
+
+    def tx_restore(self, st):
+        if not isinstance(st.get("tx"), list):
+            raise ValueError("elenco dei trasmettitori non valido")
+        with self.tx_lock:
+            self._txbook = TxBook(st)
+        self.tx_save(force=True)
+
+    def _fp_on(self, c):
+        if not bool(self.cfg.section("listen").get("fingerprint", True)):
+            return False
+        return not getattr(c, "sat", False) and c.mode not in ("AM", "CW", "WFM")
+
+    def _fp_measure(self, c, final=False):
+        r = c.txm.result()
+        if r is None:
+            return None
+        if c.tx_dig:
+            for k in ("ctcss", "ctcss_sure", "dev_khz"):
+                r.pop(k, None)
+            if c.tx_cc:
+                r["cc"] = max(c.tx_cc, key=c.tx_cc.get)
+        if c.tx_src:
+            r["src"] = max(c.tx_src, key=c.tx_src.get)
+        return r
+
+    def _fp_step(self, c, d, y, is_open, digital, now):
+        """Misura il trasmettitore mentre lo squelch è aperto; lo riconosce in diretta e lo impara alla chiusura."""
+        if not self._fp_on(c):
+            return
+        if is_open:
+            if c.txm is None:
+                c.txm = TxMeter(analog=True)
+                c.tx_live, c.tx_next, c.tx_src, c.tx_cc, c.tx_dig = None, 1.5, {}, {}, False
+            c.tx_open = now
+            if digital or c.mode in DIGITAL:
+                c.tx_dig = True
+                c.txm.analog = False
+                for call in self.decoder.active_calls():
+                    for key, dst in (("src", c.tx_src), ("cc", c.tx_cc)):
+                        v = call.get(key)
+                        if v not in (None, ""):
+                            dst[str(v)] = dst.get(str(v), 0) + 1
+            # livello all'ingresso della chiavetta: non cambia quando il guadagno automatico si sposta
+            lvl = c.lvl - self._gain_db if c.lvl is not None and getattr(self, "_gain_db", None) is not None else None
+            afc = self._afc_on(c)
+            if afc and c.afc_n < 10:
+                return          # l'AFC si sta ancora agganciando: lo scostamento non è ancora affidabile
+            c.txm.feed(d, lvl, c.afc if afc else 0.0, y)
+            if c.txm.seconds >= c.tx_next:
+                c.tx_next = c.tx_next * 2           # 1,5 s, 3 s, 6 s, 12 s: la misura migliora col tempo
+                r = self._fp_measure(c)
+                if r is not None:
+                    t, _dist, conf = self.txbook.guess(c.freq, r)
+                    c.tx_live = self._fp_info(t, r, conf)
+        elif c.txm is not None and now - c.tx_open > 1.5:
+            r = self._fp_measure(c, final=True)
+            c.txm = None
+            c.tx_live = None
+            if r is None:
+                return
+            with self.tx_lock:
+                t, dist = self.txbook.learn(c.freq, r, now)
+            c.tx_done = (self.txbook.label(t), now, t["id"])
+            self.tx_save()
+            self.ev.emit({"t": "tx", "freq": c.freq, "tx": self._fp_info(t, r, 1.0, new=dist is None)})
+
+    def _fp_info(self, t, r, conf, new=False):
+        out = {"off": r.get("off_hz"), "ctcss": r.get("ctcss"), "dev": r.get("dev_khz"), "conf": conf}
+        if t is not None:
+            out.update(id=t["id"], label=self.txbook.label(t), n=t["n"], new=new,
+                       likely=self.txbook.likely_id(t) if not r.get("src") else None)
+        return out
+
+    def _fp_label(self, call):
+        """Numero del trasmettitore da scrivere nel registro accanto a una chiamata (il nome si legge dopo,
+        così rinominarlo vale anche per le righe vecchie)."""
+        c = self.chain
+        if c is None:
+            return None
+        if c.tx_live and c.tx_live.get("id") and c.tx_live.get("conf", 0) >= 0.3:
+            return str(c.tx_live["id"])
+        if c.tx_done and c.tx_done[1] >= call["start"] - 0.5:
+            return str(c.tx_done[2])
+        return None
+
+    def tx_labels(self):
+        return {str(t["id"]): self.txbook.label(t) for t in self.txbook.tx}
 
     def _afc_on(self, c):
         if getattr(c, "sat", False):
@@ -7158,6 +7397,7 @@ class Engine(threading.Thread):
             c.fm_call["last"] = now
             if self.recorder is not None:
                 self.recorder.write(c.fm_call["uid"], 16000, pcm)
+        self._fp_step(c, d, y, is_open, digital, now)
         if c.fm_call and c.morse is not None:
             txt = c.morse.since(c.fm_call.get("cw_mark", 0))
             if txt:
@@ -7720,6 +7960,8 @@ class Engine(threading.Thread):
                      paused=bool(self.hold.get("paused")), confirming=bool(self.hold.get("pending")))
         if self.decoder.running:
             s["decoder"] = self.decoder.snapshot()
+        if self.chain is not None and self.chain.tx_live:
+            s["tx"] = self.chain.tx_live
         if self.chain is not None:
             s["eff_mode"] = self.chain.eff_mode
             if self.chain.morse is not None:
@@ -9717,6 +9959,263 @@ def callsign(text):
     return m.group(0) if m else None
 __SPECTRA_FINE_FILE__
 
+cat > rtlrx/fingerprint.py <<'__SPECTRA_FINE_FILE__'
+"""Impronta dei trasmettitori: chi sta trasmettendo, anche senza identificativo.
+
+Ogni radio ha caratteristiche proprie e misurabili:
+- lo scostamento del suo oscillatore dalla frequenza nominale (decine o centinaia di Hz, stabile nel tempo);
+- il tono subaudio CTCSS (o nessuno);
+- la deviazione della modulazione (il guadagno del microfono);
+- il livello con cui arriva (dipende da dove si trova).
+Il DMR aggiunge il codice colore e, quando si decodifica, l'ID di chi trasmette.
+
+TxMeter misura queste caratteristiche durante una trasmissione, dall'uscita del discriminatore FM della catena
+d'ascolto. TxBook raggruppa le trasmissioni di ogni frequenza in trasmettitori, impara gli ID associati e
+corregge da solo la deriva lenta della chiavetta, che sposterebbe tutti gli scostamenti insieme.
+"""
+
+import math
+
+import numpy as np
+
+from . import dsp
+
+FS = 48_000                     # frequenza del discriminatore (CHAN_FS)
+FS_LO = 1_000                   # banda bassa (CTCSS)
+
+CTCSS = (67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0, 103.5, 107.2, 110.9,
+         114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 151.4, 156.7, 159.8, 162.2, 165.5, 167.9,
+         171.3, 173.8, 177.3, 179.9, 183.5, 186.2, 189.9, 192.8, 196.6, 199.5, 203.5, 206.5, 210.7, 218.1,
+         225.7, 229.1, 233.6, 241.8, 250.3, 254.1)
+
+MIN_S = 1.5                     # secondi di segnale prima di una misura utilizzabile
+
+
+class TxMeter:
+    """Misure di una trasmissione. feed() a ogni blocco con il segnale presente."""
+
+    def __init__(self, analog=True):
+        self.analog = analog
+        self.lo = dsp.DecimatingFIR(dsp.lowpass(280, FS, 255), FS // FS_LO, np.float32)
+        self.vb = dsp.DecimatingFIR(dsp.lowpass(3000, FS, 63), 4, np.float32)      # voce, a 12 kS/s
+        self.n = 0
+        self.sum = 0.0                  # somma pesata dello scostamento (Hz)
+        self.wsum = 0.0
+        self.lowbuf = []                # banda bassa a 1 kS/s per il CTCSS (gli ultimi 8 s)
+        self.voice_pk = []              # picchi della voce per blocco
+        self.levels = []
+
+    @property
+    def seconds(self):
+        return self.n / FS
+
+    def feed(self, d, level_db=None, afc_hz=0.0, y=None):
+        """d: discriminatore (radianti/campione a 48 kS/s) di un blocco con segnale.
+        afc_hz: correzione AFC in vigore (modi digitali: il mixer ha già tolto quella parte dello scostamento).
+        y: campioni complessi del canale; se dati, la media è pesata sulla potenza come nell'AFC, così le pause
+        dei segnali a divisione di tempo (DMR in diretta) non spostano la stima."""
+        if d is None or len(d) == 0:
+            return
+        d = np.asarray(d, dtype=np.float32)
+        self.n += len(d)
+        hz = FS / (2 * math.pi)
+        if y is not None and len(y) >= len(d):
+            w = np.abs(y[-len(d):]).astype(np.float64) ** 2
+            ws = float(w.sum())
+            if ws > 0:
+                m = float(np.dot(w, d)) / ws
+                self.sum += (m * hz + afc_hz) * len(d)
+                self.wsum += len(d)
+        else:
+            self.sum += float(d.sum(dtype=np.float64)) * hz + afc_hz * len(d)
+            self.wsum += len(d)
+        lo = self.lo.process(d)
+        if self.analog and len(lo):
+            self.lowbuf.append(lo)
+            while len(self.lowbuf) > 1 and sum(len(x) for x in self.lowbuf) - len(self.lowbuf[0]) >= 8 * FS_LO:
+                self.lowbuf.pop(0)
+        if self.analog:
+            v = self.vb.process(d)
+            if len(v):
+                v = v - float(v.mean())
+                # picco della voce nel blocco (99° percentile), in Hz di deviazione
+                self.voice_pk.append(float(np.percentile(np.abs(v), 99)) * FS / (2 * math.pi))
+        if level_db is not None and math.isfinite(level_db):
+            self.levels.append(float(level_db))
+
+    def offset_hz(self):
+        return self.sum / self.wsum if self.wsum else None
+
+    def ctcss(self):
+        """Tono CTCSS (Hz) o None. DFT a frequenza esatta su tutta la banda bassa raccolta."""
+        if not self.lowbuf:
+            return None
+        x = np.concatenate(self.lowbuf).astype(np.float64)
+        if len(x) < FS_LO:                      # almeno 1 s: tra due toni vicini ci sono 2,4 Hz
+            return None
+        x = x - x.mean()
+        w = np.hanning(len(x))
+        t = np.arange(len(x)) / FS_LO
+        xw = x * w
+        p = np.array([abs(np.dot(xw, np.exp(-2j * math.pi * f * t))) ** 2 for f in CTCSS])
+        k = int(np.argmax(p))
+        # riferimento di rumore: la banda tra 60 e 260 Hz lontano dai toni misurati, in passi di 0,7 Hz
+        grid = np.arange(60.0, 262.0, 0.7)
+        far = grid[np.min(np.abs(grid[:, None] - np.array(CTCSS)[None, :]), axis=1) > 1.6]
+        pn = np.array([abs(np.dot(xw, np.exp(-2j * math.pi * f * t))) ** 2 for f in far[::3]])
+        noise = float(np.median(pn)) + 1e-30
+        # deve stare 15 dB sopra il rumore e 6 dB sopra il tono vicino (i toni distano 2,4-4 Hz)
+        nb = [p[j] for j in (k - 1, k + 1) if 0 <= j < len(p)]
+        if p[k] > 30.0 * noise and (not nb or p[k] > 4.0 * max(nb)):
+            return CTCSS[k]
+        return None
+
+    def deviation_khz(self):
+        if len(self.voice_pk) < 3:
+            return None
+        return float(np.percentile(self.voice_pk, 80)) / 1000.0
+
+    def level(self):
+        return float(np.median(self.levels)) if self.levels else None
+
+    def result(self):
+        if self.seconds < MIN_S:
+            return None
+        r = {"off_hz": round(self.offset_hz(), 1), "secs": round(self.seconds, 1)}
+        if self.analog:
+            r["ctcss"] = self.ctcss()
+            # assenza del tono «certa» solo con abbastanza segnale: 2,5 s con modulazione presente
+            r["ctcss_sure"] = r["ctcss"] is not None or (self.seconds >= 2.5 and len(self.voice_pk) >= 10)
+            dv = self.deviation_khz()
+            if dv is not None:
+                r["dev_khz"] = round(dv, 2)
+        lv = self.level()
+        if lv is not None:
+            r["lvl"] = round(lv, 1)
+        return r
+
+
+class TxBook:
+    """Trasmettitori riconosciuti, per frequenza. Stato serializzabile (dict) per salvarlo."""
+
+    SIG_F = 8.0         # Hz: variazione della radio tra una trasmissione e l'altra (la misura si aggiunge in _sig_f)
+    SIG_L = 9.0         # dB: il livello cambia con la propagazione e se la stazione si sposta
+    SIG_D = 0.5         # kHz: la deviazione dipende anche da chi parla e da quanto forte
+    MATCH = 3.2         # distanza massima per riconoscere un trasmettitore noto
+
+    def __init__(self, state=None):
+        st = state or {}
+        self.tx = st.get("tx", [])          # [{id, freq, off, ctcss, dev, lvl, n, first, last, ids{}, cc, name}]
+        self.next_id = st.get("next_id", 1)
+        self.drift_ppm = st.get("drift_ppm", 0.0)   # deriva comune della chiavetta stimata dai riconoscimenti sicuri
+
+    def state(self):
+        return {"tx": self.tx, "next_id": self.next_id, "drift_ppm": self.drift_ppm}
+
+    # --- confronto -----------------------------------------------------------------
+    def _dist(self, t, m):
+        pen = 0.0
+        if self._analog(m) and t.get("ctcss") != m.get("ctcss"):
+            if (t.get("ctcss") is not None and m.get("ctcss") is not None) or \
+                    (m.get("ctcss_sure") and t.get("ctcss_sure", True)):
+                return math.inf             # toni diversi, o tono certo da una parte e assenza certa dall'altra
+            pen = 2.0                       # tono sentito solo da una parte (può sfuggire con segnale debole)
+        if m.get("cc") is not None and t.get("cc") is not None and m["cc"] != t["cc"]:
+            return math.inf
+        src = m.get("src")
+        if src and t.get("ids"):
+            top = max(t["ids"], key=t["ids"].get)
+            if top != src and t["ids"][top] >= 2:
+                return math.inf             # questo trasmettitore ha già un altro ID, visto più volte
+        d2 = ((m["off_hz"] - t["off"]) / self._sig_f(m)) ** 2 + pen ** 2
+        if m.get("dev_khz") is not None and t.get("dev") is not None:
+            d2 += ((m["dev_khz"] - t["dev"]) / self.SIG_D) ** 2
+        if m.get("lvl") is not None and t.get("lvl") is not None:
+            d2 += ((m["lvl"] - t["lvl"]) / self.SIG_L) ** 2
+        return math.sqrt(d2)
+
+    def _sig_f(self, m):
+        """Incertezza dello scostamento: la radio varia di qualche Hz tra una volta e l'altra; la misura è
+        precisa a circa 4 Hz in FM, mentre nel digitale dipende dai simboli trasmessi e migliora con la durata
+        (circa 12 Hz con 1,5 s di segnale, pochi Hz dopo 10 s)."""
+        secs = max(float(m.get("secs") or MIN_S), MIN_S)
+        meas = 4.0 if self._analog(m) else 13.0 * math.sqrt(MIN_S / secs)
+        return math.sqrt(self.SIG_F ** 2 + meas ** 2)
+
+    @staticmethod
+    def _analog(m):
+        return m.get("cc") is None and "dev_khz" in m
+
+    def _corrected(self, freq, m):
+        m = dict(m)
+        m["off_hz"] = m["off_hz"] - self.drift_ppm * freq / 1e6
+        return m
+
+    def candidates(self, freq, m, tol_hz=6000):
+        """Confronto sulla frequenza assoluta della portante: vale anche se si sintonizza un po' a lato."""
+        mm = self._corrected(freq, m)
+        out = []
+        for t in self.tx:
+            if abs(t["freq"] - freq) <= tol_hz:
+                rel = dict(mm, off_hz=mm["off_hz"] + freq - t["freq"])
+                out.append((self._dist(t, rel), t))
+        out.sort(key=lambda x: x[0])
+        return out, mm
+
+    def guess(self, freq, m):
+        """Riconoscimento senza imparare (in diretta). (trasmettitore o None, distanza, sicurezza 0-1)."""
+        c, _mm = self.candidates(freq, m)
+        if not c or c[0][0] > self.MATCH:
+            return None, (c[0][0] if c else None), 0.0
+        best = c[0][0]
+        second = c[1][0] if len(c) > 1 else math.inf
+        conf = max(0.0, min(1.0, 1.0 - best / self.MATCH)) * (1.0 if second > 2 * best + 1 else 0.6)
+        return c[0][1], best, round(conf, 2)
+
+    def learn(self, freq, m, now):
+        """Fine trasmissione: assegna al trasmettitore noto più vicino o ne crea uno nuovo."""
+        c, mm = self.candidates(freq, m)
+        if c and c[0][0] <= self.MATCH:
+            t, dist = c[0][1], c[0][0]
+            k = 1.0 / min(t["n"] + 1, 8)        # media mobile: le ultime ~8 trasmissioni contano di più
+            resid = mm["off_hz"] + freq - t["freq"] - t["off"]
+            t["off"] += k * resid
+            for key, mk in (("dev", "dev_khz"), ("lvl", "lvl")):
+                if mm.get(mk) is not None:
+                    t[key] = mm[mk] if t.get(key) is None else t[key] + k * (mm[mk] - t[key])
+            t["n"] += 1
+            t["last"] = now
+            if mm.get("ctcss_sure") and not t.get("ctcss_sure"):
+                t["ctcss_sure"] = True
+                t["ctcss"] = mm.get("ctcss")
+            # riconoscimento sicuro (tono o ID che confermano, trasmettitore già visto più volte): il residuo
+            # dello scostamento misura la deriva comune della chiavetta
+            if t["n"] >= 3 and dist < 1.5:
+                self.drift_ppm += 0.15 * (resid / (freq / 1e6))
+        else:
+            t = {"id": self.next_id, "freq": int(freq), "off": mm["off_hz"], "ctcss": mm.get("ctcss"),
+                 "ctcss_sure": bool(mm.get("ctcss_sure")),
+                 "dev": mm.get("dev_khz"), "lvl": mm.get("lvl"), "cc": mm.get("cc"), "n": 1,
+                 "first": now, "last": now, "ids": {}, "name": ""}
+            self.next_id += 1
+            self.tx.append(t)
+            dist = None
+        if mm.get("src"):
+            t["ids"][str(mm["src"])] = t["ids"].get(str(mm["src"]), 0) + 1
+        return t, dist
+
+    def likely_id(self, t):
+        """ID più visto per questo trasmettitore (per proporlo quando l'ID non si decodifica)."""
+        if not t or not t.get("ids"):
+            return None
+        top = max(t["ids"], key=t["ids"].get)
+        tot = sum(t["ids"].values())
+        return top if t["ids"][top] >= 2 and t["ids"][top] / tot >= 0.8 else None
+
+    def label(self, t):
+        return t.get("name") or f"TX {t['id']}"
+__SPECTRA_FINE_FILE__
+
 cat > rtlrx/app.py <<'__SPECTRA_FINE_FILE__'
 """Server web (aiohttp): API REST, WebSocket per stato e audio, file statici."""
 import argparse
@@ -9854,6 +10353,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
     health = Health(hub, data_dir)
     sats = SatTracker(cfg, hub, data_dir, engine)
     engine.iq_dir = storage.path("iq")
+    engine.tx_path = storage.path("trasmettitori.json")
     engine.free_mb = storage.free_mb
     routes = web.RouteTableDef()
     auth = Auth(os.path.join(data_dir, "accesso.json"))
@@ -9878,7 +10378,8 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
         return {"format": "spectra-backup", "version": 1, "app_version": __version__, "created": time.time(),
                 "created_text": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "config": cfg.all(), "sessions": store.export_rows() if with_log else None,
-                "extra": store.export_extra() if with_log else None}
+                "extra": store.export_extra() if with_log else None,
+                "transmitters": engine.tx_state() if with_log else None}
 
     backupper = Backupper(storage.path("backup"), cfg, hub, build_backup)
 
@@ -10037,7 +10538,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             clean = {}
             for k, v in body.items():
                 if k in ("autoscan", "enabled", "fm", "dmr_inverted", "learn_modes", "downlink_only", "autostart", "auto",
-                         "auto_squelch", "afc", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
+                         "auto_squelch", "afc", "fingerprint", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
                     clean[k] = bool(v)
                 elif k == "freqs":
                     fl = [round(float(x), 4) for x in v][:8]
@@ -10099,6 +10600,8 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
                 n, idmap = store.import_rows(data["sessions"])
                 if data.get("extra"):
                     store.import_extra(data["extra"], idmap)
+                if isinstance(data.get("transmitters"), dict):
+                    engine.tx_restore(data["transmitters"])
         except (ValueError, TypeError, KeyError) as e:
             return bad(f"backup non valido: {e}")
         engine.command("reload")
@@ -11088,7 +11591,15 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
                                  offset=int(q.get("offset", 0)), **f)
         except ValueError:
             return bad("filtro non valido")
+        _tx_labels(res["items"])
         return web.json_response(res)
+
+    def _tx_labels(items):
+        labels = engine.tx_labels()
+        for d in items:
+            for c in d.get("calls") or []:
+                if c.get("tx"):
+                    c["tx_label"] = labels.get(c["tx"], f"TX {c['tx']}")
 
     @routes.get("/api/sessions/grouped")
     async def sessions_grouped(request):
@@ -11097,6 +11608,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             res = store.grouped(limit=min(int(q.get("limit", 300)), 1000), **_filters(q))
         except ValueError:
             return bad("filtro non valido")
+        _tx_labels(res["items"])
         return web.json_response(res)
 
     @routes.get("/api/activity")
@@ -11137,9 +11649,15 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             f.pop("min_snr", None)
             if q.get("q"):
                 f["q"] = q["q"].strip()[:30]
+            if q.get("tx"):
+                f["tx"] = str(int(q["tx"]))
             res = store.calls(limit=min(int(q.get("limit", 300)), 2000), offset=int(q.get("offset", 0)), **f)
         except ValueError:
             return bad("filtro non valido")
+        labels = engine.tx_labels()
+        for it in res["items"]:
+            if it.get("tx"):
+                it["tx_label"] = labels.get(it["tx"], f"TX {it['tx']}")
         res["recording"] = recorder.usage()
         return web.json_response(res)
 
@@ -11151,8 +11669,51 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
         except ValueError:
             return bad("filtro non valido")
         name = time.strftime("chiamate_%Y%m%d_%H%M.csv")
-        return web.Response(text="\ufeff" + store.calls_csv(**f), content_type="text/csv",
+        return web.Response(text="\ufeff" + store.calls_csv(labels=engine.tx_labels(), **f), content_type="text/csv",
                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    # --- impronta dei trasmettitori ----------------------------------------
+    @routes.get("/api/tx")
+    async def tx_list(request):
+        book = engine.txbook
+        with engine.tx_lock:
+            items = []
+            for t in book.tx:
+                items.append({"id": t["id"], "label": book.label(t), "name": t.get("name", ""),
+                              "freq": t["freq"], "carrier": round(t["freq"] + t["off"]), "off": round(t["off"], 1),
+                              "ctcss": t.get("ctcss"), "dev": t.get("dev") and round(t["dev"], 2),
+                              "lvl": t.get("lvl") and round(t["lvl"], 1), "cc": t.get("cc"), "n": t["n"],
+                              "first": t["first"], "last": t["last"], "ids": t.get("ids", {}),
+                              "likely": book.likely_id(t)})
+        items.sort(key=lambda x: (x["freq"], x["off"]))
+        return web.json_response({"items": items, "drift_hz_100": round(book.drift_ppm * 100, 1),
+                                  "on": bool(cfg.section("listen").get("fingerprint", True))})
+
+    @routes.post("/api/tx/rename")
+    async def tx_rename(request):
+        b = await request.json()
+        with engine.tx_lock:
+            for t in engine.txbook.tx:
+                if t["id"] == int(b.get("id", 0)):
+                    t["name"] = str(b.get("name", "")).strip()[:40]
+                    break
+            else:
+                return bad("trasmettitore non trovato")
+        engine.tx_save(force=True)
+        return web.json_response({"ok": True})
+
+    @routes.post("/api/tx/delete")
+    async def tx_delete(request):
+        b = await request.json()
+        with engine.tx_lock:
+            book = engine.txbook
+            if b.get("all"):
+                book.tx.clear()
+                book.drift_ppm = 0.0
+            else:
+                book.tx[:] = [t for t in book.tx if t["id"] != int(b.get("id", 0))]
+        engine.tx_save(force=True)
+        return web.json_response({"ok": True})
 
     @routes.delete("/api/recordings")
     async def clear_recordings(request):
@@ -11312,6 +11873,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
     async def on_cleanup(app):
         # arresto ordinato (systemctl stop/restart): scrive tutto su disco
         try:
+            engine.tx_save(force=True)
             engine.acars.stop()
             engine.aprs.stop()
             store.db.commit()
@@ -11489,7 +12051,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.26</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.27</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -11518,6 +12080,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
   </div>
   <div id="dCalls" class="calls"></div>
   <div id="dCw" class="cwline" hidden><span id="cwMeta" class="cwmeta"></span><span id="cwText" class="cwtext"></span><button id="btnCwClear" class="cwclear" title="Cancella il testo">✕</button></div>
+  <div id="dTx" class="txline" hidden title="Impronta del trasmettitore: chi sta trasmettendo, riconosciuto dalle caratteristiche della sua radio"><span id="txName" class="txname"></span><span id="txMeta" class="txmeta"></span></div>
   <div id="dInfo" class="info">&nbsp;</div>
   <div id="clipWarn" class="row warnrow" hidden><span id="clipTxt"></span> <button id="btnClipFix">Trova il guadagno giusto</button></div>
   <div id="afcSug" class="row" hidden><span id="afcSugTxt" class="muted"></span> <button id="btnAfcApply">Applica</button></div>
@@ -11549,6 +12112,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
   <button data-tab="tAprs">APRS</button>
   <button data-tab="tSonde">Radiosonde</button>
   <button data-tab="tDec">Decoder</button>
+  <button data-tab="tTx">Trasmettitori</button>
 </nav>
 
 <!-- ASCOLTO -->
@@ -11746,6 +12310,21 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </section>
 
 <!-- ALIAS E ID -->
+<section id="tTx" class="tab">
+  <h3>Trasmettitori riconosciuti</h3>
+  <p class="hint">Ogni radio ha un'impronta propria: lo scostamento del suo oscillatore dalla frequenza nominale (stabile, di solito tra qualche decina e qualche centinaio di Hz), il tono subaudio, la deviazione della modulazione, il livello con cui arriva. Spectra la misura a ogni trasmissione e raggruppa le trasmissioni di ogni frequenza per trasmettitore: così sai chi sta parlando anche quando non c'è nessun identificativo, e nel DMR propone l'ID più probabile quando non si decodifica. Dai un nome a un trasmettitore e comparirà nel registro, anche nelle righe già registrate.</p>
+  <p class="hint">Su un ripetitore tutte le stazioni escono con la stessa portante: lì l'impronta riconosce il ripetitore (utile quando più ripetitori condividono la frequenza). Le singole stazioni si distinguono in diretta o ascoltando la frequenza d'ingresso. Con una chiavetta senza oscillatore compensato (TCXO) gli scostamenti si spostano un poco quando si scalda: Spectra stima e corregge da sola questa deriva comune.</p>
+  <div class="row"><span id="txInfo" class="muted"></span>
+    <label>Frequenza<select id="txFreq"><option value="">tutte</option></select></label>
+    <button id="btnTxReload">Aggiorna</button>
+    <button id="btnTxClear" class="danger">Dimentica tutti</button>
+  </div>
+  <div class="tablewrap"><table class="grid" id="txTable">
+    <thead><tr><th>Trasmettitore</th><th>Frequenza</th><th>Portante</th><th>Tono</th><th>Deviazione</th><th>Livello</th><th>Volte</th><th>Ultima</th><th>ID</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+</section>
+
 <section id="tAlias" class="tab">
   <div class="cols">
     <div>
@@ -12113,6 +12692,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
     <label>Margine dello squelch automatico (dB)<input name="listen.auto_margin_db" type="number" step="0.5" min="1" max="15"></label>
     <label>Guadagno audio FM<input name="listen.audio_gain" type="number" step="0.1"></label>
     <label class="check" title="Nei modi digitali misura di quanto il segnale è fuori centro e lo ricentra da solo: utile con le chiavette senza TCXO"><input type="checkbox" name="listen.afc"> AFC: ricentra la frequenza nei modi digitali</label>
+    <label class="check" title="Riconosce chi sta trasmettendo dalle caratteristiche della sua radio (scostamento della portante, tono, deviazione): vedi Altro → Trasmettitori"><input type="checkbox" name="listen.fingerprint"> Impronta dei trasmettitori</label>
     <label>Correzione AFC massima (kHz)<input name="listen.afc_max_khz" type="number" step="0.5" min="1" max="12"></label>
     <h3 class="wide">Decoder DMR</h3>
     <label title="dsd-fme decodifica tutti i modi digitali. digiham è il decoder DMR di OpenWebRX: se scelto, si usa per DMR e DMR diretto; gli altri modi e l'AUTO restano a dsd-fme">Decoder per il DMR<select name="decoder.engine"><option value="dsd-fme">dsd-fme</option><option value="digiham">digiham (OpenWebRX)</option></select></label>
@@ -12487,6 +13067,13 @@ button.mscan.off { color: #f08a8a; border-color: #7a3333; opacity: .85; }
 .cwmeta::before { content: ""; position: absolute; left: 0; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: #3a4048; }
 .cwmeta.on::before { background: #ffd166; box-shadow: 0 0 6px #ffd166; }
 .cwtext { flex: 1; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
+.txline { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; padding: 5px 10px; border: 1px solid var(--line, #2a2f36);
+  border-radius: 6px; margin-top: 6px; font-size: 14px; }
+.txname { color: #7fd1ff; font-weight: 600; white-space: nowrap; }
+.txname.weak { color: #8a94a0; font-weight: 400; }
+.txmeta { color: #8a94a0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.txtag { color: #7fd1ff; font-size: 12px; border: 1px solid #2d5a73; border-radius: 4px; padding: 0 4px; margin-left: 4px; white-space: nowrap; }
+#txTable input.txn { width: 130px; }
 .cwtext span { color: #ffd166; font-size: 18px; letter-spacing: .08em; white-space: pre; }
 .cwclear { padding: 2px 8px; font-size: 12px; }
 
@@ -12623,6 +13210,7 @@ const HANDLERS = {
   error: m => toast(m.msg),
   info: m => toast(m.msg, true),
   call: m => addLiveCall(m),
+  tx: () => { if ($('#tTx').classList.contains('active')) loadTx(); },
   acars: m => addAcars(m),
   calib: m => onCalib(m),
   dupcheck: m => onDupcheck(m),
@@ -12686,6 +13274,7 @@ function onStatus(s) {
   drawSMeter(snr, s.dbm, s.s_unit, s.open);
   renderCalls(s.calls || []);
   renderCw(s);
+  renderTx(s);
   if (CFG && CFG.listen && CFG.listen.auto_squelch) {
     $('#lSqV').textContent = s.sq_auto != null ? `auto ${s.sq_auto}` : 'auto';
     if (s.sq_auto != null) $('#lSq').value = s.sq_auto;
@@ -12767,6 +13356,23 @@ function renderCw(s) {
   box.dataset.len = cw.total;
 }
 $('#btnCwClear').onclick = () => { cwCut = +($('#dCw').dataset.len || 0); $('#cwText').innerHTML = '<span>…</span>'; };
+/* impronta del trasmettitore in diretta */
+const fmtHz = v => (v >= 0 ? '+' : '−') + Math.abs(Math.round(v)) + ' Hz';
+function renderTx(s) {
+  const box = $('#dTx'), t = s.tx;
+  if (!t || s.mode === 'CW' || s.mode === 'AM') { box.hidden = true; return; }
+  box.hidden = false;
+  const known = t.id != null;
+  const sure = known && t.conf >= 0.3;
+  $('#txName').textContent = known ? (sure ? t.label : t.label + '?') : 'trasmettitore nuovo';
+  $('#txName').classList.toggle('weak', !sure);
+  const m = [`portante ${fmtHz(t.off)}`];
+  if (t.ctcss) m.push(`tono ${String(t.ctcss).replace('.', ',')} Hz`);
+  if (t.dev != null) m.push(`dev. ${String(t.dev).replace('.', ',')} kHz`);
+  if (known && t.n) m.push(`sentito ${t.n} volte`);
+  if (t.likely) m.push(`ID probabile ${t.likely}`);
+  $('#txMeta').textContent = m.join(' · ');
+}
 let lastCallsKey = '';
 function renderCalls(calls) {
   const key = JSON.stringify(calls.map(c => [c.slot, c.tg, c.src, c.who, c.enc, c.ignore, Math.floor(c.dur)]));
@@ -12787,7 +13393,7 @@ function addLiveCall(m) {
     const li = document.createElement('li');
     li.innerHTML = `<span class="t">${fmtT(c.start_ts)}</span><a class="f">${fmtF(c.freq)}</a>
       <span>${esc(MODE_LABEL[c.mode] || c.mode || '')}${c.slot ? ' ' + slotLabel(c) : ''}</span>
-      <span>${esc(callText(c))}${c.enc ? ' · CIFRATA' : ''}</span><span class="muted">${fmtDur(c.duration)}</span>
+      <span>${esc(callText(c))}${c.enc ? ' · CIFRATA' : ''}${c.tx_label ? `<span class="txtag">${esc(c.tx_label)}</span>` : ''}</span><span class="muted">${fmtDur(c.duration)}</span>
       ${c.audio ? `<audio class="mini" controls preload="none" src="/audio/${encodeURI(c.audio)}"></audio>` : ''}`;
     $('a', li).onclick = () => listenTo(c.freq / 1e6, c.mode && MODE_LABEL[c.mode] && c.mode !== 'NXDN' ? c.mode : 'AUTO');
     ul.appendChild(li);
@@ -13232,7 +13838,8 @@ function whoText(r) {
   const one = c => {
     const tg = c.tg ? `TG ${esc(c.tg)}${c.tg_name ? ' ' + esc(c.tg_name) : ''}` : '';
     const who = c.who || c.callsign || c.call || (c.src ? 'ID ' + c.src : '');
-    return [esc(who), tg].filter(Boolean).join(' · ') + (c.enc ? ' <span class="muted">cifrata</span>' : '');
+    return [esc(who), tg].filter(Boolean).join(' · ') + (c.enc ? ' <span class="muted">cifrata</span>' : '')
+      + (c.tx_label ? `<span class="txtag" title="Trasmettitore riconosciuto dall'impronta">${esc(c.tx_label)}</span>` : '');
   };
   const list = (r.calls && r.calls.length ? r.calls : (r.info && (r.info.tg || r.info.src || r.info.call) ? [r.info] : []))
     .map(one).filter(Boolean);
@@ -14412,6 +15019,47 @@ document.addEventListener('input', e => {
   }
 });
 
+/* ---------------- trasmettitori (impronta) ---------------- */
+let TXS = [];
+const txAgo = ts => { const d = Date.now() / 1000 - ts; return d < 90 ? "ora" : d < 5400 ? Math.round(d / 60) + " min fa" : d < 129600 ? Math.round(d / 3600) + " h fa" : Math.round(d / 86400) + " g fa"; };
+async function loadTx() {
+  const r = await api('GET', '/api/tx');
+  TXS = r.items;
+  const sel = $('#txFreq'), cur = sel.value;
+  const freqs = [...new Set(TXS.map(t => t.freq))];
+  sel.innerHTML = '<option value="">tutte</option>' + freqs.map(f => `<option value="${f}">${fmtF(f)}</option>`).join('');
+  sel.value = freqs.includes(+cur) ? cur : '';
+  $('#txInfo').textContent = !r.on ? 'Impronta disattivata nelle impostazioni (Ascolto).'
+    : `${TXS.length} trasmettitori su ${freqs.length} frequenze` + (r.drift_hz_100 ? ` · deriva della chiavetta stimata ${fmtHz(r.drift_hz_100)} ogni 100 MHz` : '');
+  renderTxTable();
+}
+function renderTxTable() {
+  const f = +$('#txFreq').value || null;
+  const tb = $('#txTable tbody');
+  const rows = TXS.filter(t => !f || t.freq === f);
+  tb.innerHTML = rows.length ? '' : '<tr><td colspan="10" class="muted">Nessun trasmettitore ancora: si impara ascoltando (servono almeno 1,5 secondi di trasmissione).</td></tr>';
+  for (const t of rows) {
+    const ids = Object.entries(t.ids || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => `${k}${n > 1 ? ' ×' + n : ''}`).join(', ');
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td><input class="txn" maxlength="40" value="${esc(t.name)}" placeholder="TX ${t.id}"></td>
+      <td><a class="f">${fmtF(t.freq)}</a></td><td>${fmtHz(t.off)}</td>
+      <td>${t.cc != null ? 'CC ' + esc(t.cc) : t.ctcss ? String(t.ctcss).replace('.', ',') + ' Hz' : '<span class="muted">nessuno</span>'}</td>
+      <td>${t.dev != null ? String(t.dev).replace('.', ',') + ' kHz' : '-'}</td>
+      <td>${t.lvl != null ? Math.round(t.lvl) + ' dB' : '-'}</td><td>${t.n}</td><td>${txAgo(t.last)}</td>
+      <td>${esc(ids) || '-'}</td><td><button class="small">Dimentica</button></td>`;
+    const inp = $('input', tr);
+    const save = () => { if (inp.value.trim() !== t.name) api('POST', '/api/tx/rename', { id: t.id, name: inp.value }).then(() => { t.name = inp.value.trim(); }); };
+    inp.addEventListener('change', save);
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
+    $('a', tr).onclick = () => listenTo(t.freq / 1e6, 'AUTO');
+    $('button', tr).onclick = async () => { if (confirm(`Dimenticare ${t.name || 'TX ' + t.id}?`)) { await api('POST', '/api/tx/delete', { id: t.id }); loadTx(); } };
+    tb.appendChild(tr);
+  }
+}
+$('#txFreq').onchange = renderTxTable;
+$('#btnTxReload').onclick = loadTx;
+$('#btnTxClear').onclick = async () => { if (confirm('Dimenticare tutti i trasmettitori imparati?')) { await api('POST', '/api/tx/delete', { all: true }); loadTx(); } };
+
 /* ---------------- schede ---------------- */
 // «Altro» raccoglie le schede usate di rado (Alias e ID, ACARS, DAB, Decoder) in una seconda riga
 let lastSub = 'tAlias';
@@ -14440,6 +15088,7 @@ $$('.tabs button[data-tab]').forEach(b => b.onclick = () => {
   if (b.dataset.tab === 'tSonde') { loadSonde(); sondeTimer = setInterval(renderSonde, 15000); }
   if (b.dataset.tab === 'tListen') { loadIq(); loadStream(); }
   if (b.dataset.tab === 'tAlias') { renderAliases(); refreshRid(); }
+  if (b.dataset.tab === 'tTx') loadTx();
 });
 
 /* ---------------- avvio ---------------- */

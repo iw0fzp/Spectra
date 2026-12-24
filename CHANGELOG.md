@@ -2,6 +2,23 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Impronta dei trasmettitori (v7.27): Spectra riconosce chi sta trasmettendo anche quando la trasmissione non porta
+nessun identificativo. A ogni trasmissione misura le caratteristiche della radio che la emette: lo scostamento della
+portante dalla frequenza nominale (corretto per l'AFC nei modi digitali e pesato sulla potenza, così le pause del
+DMR in diretta non lo spostano), il tono CTCSS, la deviazione della modulazione, il livello all'ingresso della
+chiavetta (indipendente dal guadagno automatico), nel DMR anche color code e ID. Le trasmissioni di ogni frequenza
+vengono raggruppate per trasmettitore: due toni diversi indicano sempre radio diverse, per il resto conta la
+distanza tra le misure, con una tolleranza sullo scostamento che tiene conto della precisione della misura (circa
+4 Hz in FM, nel digitale migliore con le trasmissioni lunghe). La deriva comune della chiavetta che si scalda viene
+stimata dai riconoscimenti sicuri e corretta da sola. In diretta, sotto la frequenza, compare il trasmettitore
+riconosciuto dopo 1,5 secondi; nel registro e nel CSV ogni chiamata porta il suo trasmettitore; nel DMR, quando
+l'ID non si decodifica, viene proposto l'ID probabile. Nuova scheda Altro → Trasmettitori per vederli, dare loro un
+nome (vale anche per le righe già registrate) o dimenticarli; si disattiva dalle Impostazioni. Verificato su banchi
+di prova con trasmettitori simulati attraverso la catena d'ascolto vera: in FM sei radio separate senza errori con
+la chiavetta che deriva di 70 Hz e il 98% delle trasmissioni attribuite giuste anche con segnali deboli (5-14 dB) e
+brevi; nel DMR (segnale reale) quattro radio separate, anche a 40 Hz di distanza, e l'ID proposto sempre giusto.
+Costo in CPU trascurabile.
+
 Guadagno automatico di Spectra (v7.26): «auto» non usa più l'AGC del sintonizzatore, che alzava il guadagno fino a
 saturare la chiavetta con i segnali forti. Ora il guadagno lo regola Spectra, sintonia per sintonia: ogni finestra
 della scansione, ogni frequenza d'ascolto e ogni memoria prioritaria ha il suo, il più alto che non porta la

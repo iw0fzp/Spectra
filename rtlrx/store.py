@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS calls (
     who TEXT,
     tg_name TEXT,
     enc INTEGER DEFAULT 0,
-    audio TEXT
+    audio TEXT,
+    tx TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_calls_start ON calls(start_ts);
 CREATE INDEX IF NOT EXISTS idx_calls_session ON calls(session_id);
@@ -59,7 +60,7 @@ CREATE INDEX IF NOT EXISTS idx_acars_tail ON acars(tail);
 ACARS_COLS = ("ts", "freq", "channel", "level", "error", "mode", "label", "block_id", "ack",
               "tail", "flight", "msgno", "sublabel", "text", "raw")
 CALL_COLS = ("session_id", "freq", "start_ts", "end_ts", "mode", "slot", "tg", "src",
-             "callsign", "who", "tg_name", "enc", "audio")
+             "callsign", "who", "tg_name", "enc", "audio", "tx")
 
 
 class Store:
@@ -75,6 +76,9 @@ class Store:
         self.db.execute("PRAGMA wal_autocheckpoint=4000")   # checkpoint ogni ~16 MB invece di ~4 MB
         self.db.executescript(SCHEMA)
         self.db.executescript(ACARS_SCHEMA)
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(calls)")}
+        if "tx" not in cols:                    # registri delle versioni precedenti
+            self.db.execute("ALTER TABLE calls ADD COLUMN tx TEXT")
         self.db.commit()
         self.lock = threading.Lock()
         self.open = {}          # freq -> dati della sessione aperta
@@ -214,15 +218,15 @@ class Store:
             calls = {}
             if ids:
                 for c in self.db.execute(
-                        f"SELECT session_id, tg, tg_name, src, callsign, who, slot, enc FROM calls"
+                        f"SELECT session_id, tg, tg_name, src, callsign, who, slot, enc, tx FROM calls"
                         f" WHERE session_id IN ({','.join('?' * len(ids))}) ORDER BY start_ts", ids):
                     calls.setdefault(c["session_id"], []).append(dict(c))
             for d in items:
                 seen, out = set(), []
                 for c in calls.get(d["id"], []):
-                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"]):
-                        continue            # chiamate FM/AM: niente da mostrare
-                    key = (c["tg"], c["src"], c["callsign"])
+                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"] or c["tx"]):
+                        continue            # chiamate FM/AM senza trasmettitore riconosciuto: niente da mostrare
+                    key = (c["tg"], c["src"], c["callsign"], c["tx"])
                     if key not in seen:
                         seen.add(key)
                         out.append({k: v for k, v in c.items() if k != "session_id" and v not in (None, "", 0)})
@@ -250,16 +254,16 @@ class Store:
                 freqs = [d["freq"] for d in items]
                 calls = {}
                 for c in self.db.execute(
-                        f"""SELECT s.freq AS freq, c.tg, c.tg_name, c.src, c.callsign, c.who, c.slot, c.enc
+                        f"""SELECT s.freq AS freq, c.tg, c.tg_name, c.src, c.callsign, c.who, c.slot, c.enc, c.tx
                             FROM calls c JOIN sessions s ON s.id = c.session_id
                             WHERE c.session_id IN (SELECT id FROM sessions{where})
                               AND s.freq IN ({','.join('?' * len(freqs))})
                             ORDER BY c.start_ts DESC""", args + freqs):
-                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"]):
+                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"] or c["tx"]):
                         continue
                     lst = calls.setdefault(c["freq"], [])
-                    key = (c["tg"], c["src"], c["callsign"])
-                    if len(lst) < 6 and key not in [(x.get("tg"), x.get("src"), x.get("callsign")) for x in lst]:
+                    key = (c["tg"], c["src"], c["callsign"], c["tx"])
+                    if len(lst) < 6 and key not in [(x.get("tg"), x.get("src"), x.get("callsign"), x.get("tx")) for x in lst]:
                         lst.append({k: v for k, v in dict(c).items() if k != "freq" and v not in (None, "", 0)})
                 for d in items:
                     ls = last.get(d["last_id"], {})
@@ -306,8 +310,10 @@ class Store:
             self._maybe_commit(force=True)
             return cur.lastrowid
 
-    def calls(self, limit=300, offset=0, bank=None, freq=None, since=None, min_snr=None, q=None):
+    def calls(self, limit=300, offset=0, bank=None, freq=None, since=None, min_snr=None, q=None, tx=None):
         w, a = [], []
+        if tx:
+            w.append("c.tx=?"); a.append(str(tx))
         if freq:
             w.append("c.freq=?"); a.append(int(freq))
         if since:
@@ -331,17 +337,19 @@ class Store:
             items.append(d)
         return {"total": total, "items": items}
 
-    def calls_csv(self, **flt):
+    def calls_csv(self, labels=None, **flt):
         data = self.calls(limit=200000, **flt)["items"]
+        labels = labels or {}
         buf = io.StringIO()
         w = csv.writer(buf, delimiter=";")
         w.writerow(["inizio", "durata_s", "freq_mhz", "modo", "slot", "talkgroup", "nome_tg",
-                    "id", "nominativo", "chi", "cifrata", "audio"])
+                    "id", "nominativo", "chi", "cifrata", "audio", "trasmettitore"])
         for d in data:
             w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(d["start_ts"])), d["duration"],
                         f"{d['freq'] / 1e6:.5f}", d["mode"] or "", d["slot"] or "", d["tg"] or "",
                         d["tg_name"] or "", d["src"] or "", d["callsign"] or "", d["who"] or "",
-                        "sì" if d["enc"] else "", d["audio"] or ""])
+                        "sì" if d["enc"] else "", d["audio"] or "",
+                        labels.get(d.get("tx") or "", f"TX {d['tx']}" if d.get("tx") else "")])
         return buf.getvalue()
 
     # --- ACARS ------------------------------------------------------------------

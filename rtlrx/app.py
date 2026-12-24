@@ -134,6 +134,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
     health = Health(hub, data_dir)
     sats = SatTracker(cfg, hub, data_dir, engine)
     engine.iq_dir = storage.path("iq")
+    engine.tx_path = storage.path("trasmettitori.json")
     engine.free_mb = storage.free_mb
     routes = web.RouteTableDef()
     auth = Auth(os.path.join(data_dir, "accesso.json"))
@@ -158,7 +159,8 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
         return {"format": "spectra-backup", "version": 1, "app_version": __version__, "created": time.time(),
                 "created_text": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "config": cfg.all(), "sessions": store.export_rows() if with_log else None,
-                "extra": store.export_extra() if with_log else None}
+                "extra": store.export_extra() if with_log else None,
+                "transmitters": engine.tx_state() if with_log else None}
 
     backupper = Backupper(storage.path("backup"), cfg, hub, build_backup)
 
@@ -317,7 +319,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             clean = {}
             for k, v in body.items():
                 if k in ("autoscan", "enabled", "fm", "dmr_inverted", "learn_modes", "downlink_only", "autostart", "auto",
-                         "auto_squelch", "afc", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
+                         "auto_squelch", "afc", "fingerprint", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
                     clean[k] = bool(v)
                 elif k == "freqs":
                     fl = [round(float(x), 4) for x in v][:8]
@@ -379,6 +381,8 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
                 n, idmap = store.import_rows(data["sessions"])
                 if data.get("extra"):
                     store.import_extra(data["extra"], idmap)
+                if isinstance(data.get("transmitters"), dict):
+                    engine.tx_restore(data["transmitters"])
         except (ValueError, TypeError, KeyError) as e:
             return bad(f"backup non valido: {e}")
         engine.command("reload")
@@ -1368,7 +1372,15 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
                                  offset=int(q.get("offset", 0)), **f)
         except ValueError:
             return bad("filtro non valido")
+        _tx_labels(res["items"])
         return web.json_response(res)
+
+    def _tx_labels(items):
+        labels = engine.tx_labels()
+        for d in items:
+            for c in d.get("calls") or []:
+                if c.get("tx"):
+                    c["tx_label"] = labels.get(c["tx"], f"TX {c['tx']}")
 
     @routes.get("/api/sessions/grouped")
     async def sessions_grouped(request):
@@ -1377,6 +1389,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             res = store.grouped(limit=min(int(q.get("limit", 300)), 1000), **_filters(q))
         except ValueError:
             return bad("filtro non valido")
+        _tx_labels(res["items"])
         return web.json_response(res)
 
     @routes.get("/api/activity")
@@ -1417,9 +1430,15 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             f.pop("min_snr", None)
             if q.get("q"):
                 f["q"] = q["q"].strip()[:30]
+            if q.get("tx"):
+                f["tx"] = str(int(q["tx"]))
             res = store.calls(limit=min(int(q.get("limit", 300)), 2000), offset=int(q.get("offset", 0)), **f)
         except ValueError:
             return bad("filtro non valido")
+        labels = engine.tx_labels()
+        for it in res["items"]:
+            if it.get("tx"):
+                it["tx_label"] = labels.get(it["tx"], f"TX {it['tx']}")
         res["recording"] = recorder.usage()
         return web.json_response(res)
 
@@ -1431,8 +1450,51 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
         except ValueError:
             return bad("filtro non valido")
         name = time.strftime("chiamate_%Y%m%d_%H%M.csv")
-        return web.Response(text="\ufeff" + store.calls_csv(**f), content_type="text/csv",
+        return web.Response(text="\ufeff" + store.calls_csv(labels=engine.tx_labels(), **f), content_type="text/csv",
                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    # --- impronta dei trasmettitori ----------------------------------------
+    @routes.get("/api/tx")
+    async def tx_list(request):
+        book = engine.txbook
+        with engine.tx_lock:
+            items = []
+            for t in book.tx:
+                items.append({"id": t["id"], "label": book.label(t), "name": t.get("name", ""),
+                              "freq": t["freq"], "carrier": round(t["freq"] + t["off"]), "off": round(t["off"], 1),
+                              "ctcss": t.get("ctcss"), "dev": t.get("dev") and round(t["dev"], 2),
+                              "lvl": t.get("lvl") and round(t["lvl"], 1), "cc": t.get("cc"), "n": t["n"],
+                              "first": t["first"], "last": t["last"], "ids": t.get("ids", {}),
+                              "likely": book.likely_id(t)})
+        items.sort(key=lambda x: (x["freq"], x["off"]))
+        return web.json_response({"items": items, "drift_hz_100": round(book.drift_ppm * 100, 1),
+                                  "on": bool(cfg.section("listen").get("fingerprint", True))})
+
+    @routes.post("/api/tx/rename")
+    async def tx_rename(request):
+        b = await request.json()
+        with engine.tx_lock:
+            for t in engine.txbook.tx:
+                if t["id"] == int(b.get("id", 0)):
+                    t["name"] = str(b.get("name", "")).strip()[:40]
+                    break
+            else:
+                return bad("trasmettitore non trovato")
+        engine.tx_save(force=True)
+        return web.json_response({"ok": True})
+
+    @routes.post("/api/tx/delete")
+    async def tx_delete(request):
+        b = await request.json()
+        with engine.tx_lock:
+            book = engine.txbook
+            if b.get("all"):
+                book.tx.clear()
+                book.drift_ppm = 0.0
+            else:
+                book.tx[:] = [t for t in book.tx if t["id"] != int(b.get("id", 0))]
+        engine.tx_save(force=True)
+        return web.json_response({"ok": True})
 
     @routes.delete("/api/recordings")
     async def clear_recordings(request):
@@ -1592,6 +1654,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
     async def on_cleanup(app):
         # arresto ordinato (systemctl stop/restart): scrive tutto su disco
         try:
+            engine.tx_save(force=True)
             engine.acars.stop()
             engine.aprs.stop()
             store.db.commit()
