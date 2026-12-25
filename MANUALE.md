@@ -253,8 +253,23 @@ più veloce possibile.
 quel canale.
 
 **Frequenze escluse (lockout)**: quelle tolte con ⛔, più quelle che aggiungi a mano. Si riattivano da qui.
-Escludi le portanti spurie fisse della chiavetta («birdie»): si riconoscono perché compaiono sempre, con SNR
-costante.
+
+**Spurie escluse da Spectra**: le portanti fisse non modulate («birdie» della chiavetta, armoniche del quarzo,
+alimentatori, computer) Spectra le riconosce da sola: una portante stretta, di livello costante e sempre presente.
+Basta una sosta arrivata al tempo massimo con la portante rimasta stretta (al più 2 kHz) e costante per tutto il
+tempo, oppure, senza soste, 30 passate e 2 minuti consecutivi. Da quel momento non entra nel Registro e non ferma
+lo scanner, ma resta misurata: se si modula (qualcuno parla su quella frequenza) o sparisce per 20 passate torna
+normale da sola. Qui le trovi elencate: **Ripristina** la rimette subito normale, **Escludi per sempre** la
+sposta tra le frequenze escluse. Una portante FM senza parlato ma con il solo tono subaudio, ferma per un
+minuto, viene trattata come una portante fissa finché non si modula.
+
+**Soglia imparata per canale**: ogni canale impara il proprio fondo e quanto oscilla, solo dalle misure senza
+segnale. Un canale con un disturbo locale (un rumore che lo tiene vicino alla soglia e la supera ogni tanto)
+richiede un segnale più alto, così non dà falsi segnali; uno più quieto della media della finestra (ai bordi il
+filtro della chiavetta attenua il rumore) diventa un po' più sensibile, fino a 3 dB. Una portante sempre
+presente sopra soglia non viene mai imparata come fondo, quindi continua a essere rilevata. Il fondo si impara in
+poche passate e si conserva tra un avvio e l'altro; cambiando ricevitore si reimpara. Entrambe le funzioni si
+disattivano dalle Impostazioni.
 
 **In pausa temporanea**: i canali saltati con ⏭ o considerati fantasmi. **Riattiva tutte** li rimette subito
 in scansione.

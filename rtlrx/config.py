@@ -25,6 +25,8 @@ DEFAULT = {
     },
     "scan": {
         "imd_check": True,       # intermodulazione: prova del gradino di guadagno e guadagno limitato dove serve
+        "learn_threshold": True,  # soglia imparata per canale (fondo e oscillazione di ogni canale)
+        "auto_spurs": True,       # esclude da sola le portanti fisse non modulate (spurie)
         "sample_rate": 2048000,
         "threshold_db": 10.0,    # SNR minimo per considerare un segnale "rilevante"
         "hang_s": 3.0,           # attesa dopo la fine del segnale prima di riprendere

@@ -135,6 +135,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
     health = Health(hub, data_dir)
     sats = SatTracker(cfg, hub, data_dir, engine)
     engine.iq_dir = storage.path("iq")
+    engine.learn_path = storage.path("scanner_appreso.json")
     try:
         os.remove(storage.path("trasmettitori.json"))     # archivio lasciato dalla 7.27, non più usato
     except OSError:
@@ -325,7 +326,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             clean = {}
             for k, v in body.items():
                 if k in ("autoscan", "enabled", "fm", "dmr_inverted", "learn_modes", "downlink_only", "autostart", "auto",
-                         "auto_squelch", "afc", "bias_tee", "imd_check", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
+                         "auto_squelch", "afc", "bias_tee", "imd_check", "learn_threshold", "auto_spurs", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
                     clean[k] = bool(v)
                 elif k == "freqs":
                     fl = [round(float(x), 4) for x in v][:8]
@@ -1350,6 +1351,33 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
         engine.command("listen", {"freq": freq, "mode": mode, "bw": bw})
         return web.json_response({"ok": True})
 
+    # --- spurie escluse da sole ---------------------------------------------
+    @routes.get("/api/spurs")
+    async def spurs_list(request):
+        lr = engine.learn
+        items = [{"freq": f, "level": v.get("level"), "width": v.get("width"), "since": v.get("since"),
+                  "last": v.get("last")} for f, v in sorted(lr.spurs.items())]
+        return web.json_response({"items": items, "on": bool(cfg.section("scan").get("auto_spurs", True))})
+
+    @routes.post("/api/spurs/forget")
+    async def spurs_forget(request):
+        b = await request.json()
+        engine.learn.forget(None if b.get("all") else int(b.get("freq", 0)))
+        engine.learn_save(force=True)
+        return web.json_response({"ok": True})
+
+    @routes.post("/api/spurs/lock")
+    async def spurs_lock(request):
+        """Spuria esclusa da sola -> esclusione permanente (come «Escludi»)."""
+        b = await request.json()
+        f = int(b.get("freq", 0))
+        if f:
+            cfg.set_lockout(f, True)
+        engine.learn.forget(f)
+        engine.learn_save(force=True)
+        engine.command("reload")
+        return web.json_response({"ok": True})
+
     @routes.post("/api/tune")
     async def tune(request):
         """Sintonia fine dal cursore sotto lo spettro (solo in ascolto)."""
@@ -1637,6 +1665,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
     async def on_cleanup(app):
         # arresto ordinato (systemctl stop/restart): scrive tutto su disco
         try:
+            engine.learn_save(force=True)
             engine.acars.stop()
             engine.aprs.stop()
             store.db.commit()

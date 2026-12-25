@@ -2,6 +2,22 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Scanner che impara: soglia per canale e spurie escluse da sole (v7.33). Soglia per canale: ogni canale impara
+il proprio fondo (la mediana del suo SNR quando non c'è un segnale) e quanto oscilla, solo dalle misure sotto la
+soglia, così una portante sempre presente sopra soglia non diventa mai «fondo» e continua a essere rilevata; un
+canale con un disturbo locale richiede un segnale più alto, uno più quieto della media della finestra diventa più
+sensibile fino a 3 dB. Spurie: una portante stretta, di livello costante e sempre presente (armoniche del quarzo,
+alimentatori, computer) viene esclusa da sola, riconosciuta durante una sosta arrivata al tempo massimo (misura
+continua: al più 2 kHz di estensione e 3 dB di oscillazione per tutto il tempo) oppure con 30 passate e 2 minuti
+consecutivi di scansione; resta misurata e torna normale se si modula o sparisce. Nuovo elenco «Spurie escluse da
+Spectra» nella scheda Scanner, con Ripristina ed Escludi per sempre; il fondo imparato e le spurie si conservano
+tra un avvio e l'altro. Verificato nel simulatore: un canale con il fondo rialzato che superava la soglia quasi
+metà delle volte dava 14 falsi segnali in 4 minuti, ora nessuno, mentre un segnale debole (circa 13 dB) resta
+rilevato per tutto il tempo; una spuria in un banco con l'ascolto attivo, che teneva occupate le soste e impediva
+di vedere gli altri segnali, viene esclusa alla prima sosta e torna normale appena si modula; un segnale FM
+modulato sempre acceso non viene mai scambiato per spuria. Idee riprese da OnAir SDR (scritte da zero per
+Spectra).
+
 Intermodulazione evitata da sola (v7.32): un trasmettitore forte può far nascere nello stadio d'ingresso copie
 false su altre frequenze anche senza portare il convertitore a fondo scala, e il guadagno automatico, che guardava
 solo saturazione e picchi, non le vedeva. Ora, con il guadagno «auto», Spectra fa la prova del gradino: confronta

@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.32, creato da IW0FZP.
+tablet o telefono). Versione 7.33, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -783,8 +783,23 @@ più veloce possibile.
 quel canale.
 
 **Frequenze escluse (lockout)**: quelle tolte con ⛔, più quelle che aggiungi a mano. Si riattivano da qui.
-Escludi le portanti spurie fisse della chiavetta («birdie»): si riconoscono perché compaiono sempre, con SNR
-costante.
+
+**Spurie escluse da Spectra**: le portanti fisse non modulate («birdie» della chiavetta, armoniche del quarzo,
+alimentatori, computer) Spectra le riconosce da sola: una portante stretta, di livello costante e sempre presente.
+Basta una sosta arrivata al tempo massimo con la portante rimasta stretta (al più 2 kHz) e costante per tutto il
+tempo, oppure, senza soste, 30 passate e 2 minuti consecutivi. Da quel momento non entra nel Registro e non ferma
+lo scanner, ma resta misurata: se si modula (qualcuno parla su quella frequenza) o sparisce per 20 passate torna
+normale da sola. Qui le trovi elencate: **Ripristina** la rimette subito normale, **Escludi per sempre** la
+sposta tra le frequenze escluse. Una portante FM senza parlato ma con il solo tono subaudio, ferma per un
+minuto, viene trattata come una portante fissa finché non si modula.
+
+**Soglia imparata per canale**: ogni canale impara il proprio fondo e quanto oscilla, solo dalle misure senza
+segnale. Un canale con un disturbo locale (un rumore che lo tiene vicino alla soglia e la supera ogni tanto)
+richiede un segnale più alto, così non dà falsi segnali; uno più quieto della media della finestra (ai bordi il
+filtro della chiavetta attenua il rumore) diventa un po' più sensibile, fino a 3 dB. Una portante sempre
+presente sopra soglia non viene mai imparata come fondo, quindi continua a essere rilevata. Il fondo si impara in
+poche passate e si conserva tra un avvio e l'altro; cambiando ricevitore si reimpara. Entrambe le funzioni si
+disattivano dalle Impostazioni.
 
 **In pausa temporanea**: i canali saltati con ⏭ o considerati fantasmi. **Riattiva tutte** li rimette subito
 in scansione.
@@ -1092,6 +1107,22 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Scanner che impara: soglia per canale e spurie escluse da sole (v7.33). Soglia per canale: ogni canale impara
+il proprio fondo (la mediana del suo SNR quando non c'è un segnale) e quanto oscilla, solo dalle misure sotto la
+soglia, così una portante sempre presente sopra soglia non diventa mai «fondo» e continua a essere rilevata; un
+canale con un disturbo locale richiede un segnale più alto, uno più quieto della media della finestra diventa più
+sensibile fino a 3 dB. Spurie: una portante stretta, di livello costante e sempre presente (armoniche del quarzo,
+alimentatori, computer) viene esclusa da sola, riconosciuta durante una sosta arrivata al tempo massimo (misura
+continua: al più 2 kHz di estensione e 3 dB di oscillazione per tutto il tempo) oppure con 30 passate e 2 minuti
+consecutivi di scansione; resta misurata e torna normale se si modula o sparisce. Nuovo elenco «Spurie escluse da
+Spectra» nella scheda Scanner, con Ripristina ed Escludi per sempre; il fondo imparato e le spurie si conservano
+tra un avvio e l'altro. Verificato nel simulatore: un canale con il fondo rialzato che superava la soglia quasi
+metà delle volte dava 14 falsi segnali in 4 minuti, ora nessuno, mentre un segnale debole (circa 13 dB) resta
+rilevato per tutto il tempo; una spuria in un banco con l'ascolto attivo, che teneva occupate le soste e impediva
+di vedere gli altri segnali, viene esclusa alla prima sosta e torna normale appena si modula; un segnale FM
+modulato sempre acceso non viene mai scambiato per spuria. Idee riprese da OnAir SDR (scritte da zero per
+Spectra).
 
 Intermodulazione evitata da sola (v7.32): un trasmettitore forte può far nascere nello stadio d'ingresso copie
 false su altre frequenze anche senza portare il convertitore a fondo scala, e il guadagno automatico, che guardava
@@ -2464,7 +2495,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.32"
+__version__ = "7.33"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -2502,6 +2533,8 @@ DEFAULT = {
     },
     "scan": {
         "imd_check": True,       # intermodulazione: prova del gradino di guadagno e guadagno limitato dove serve
+        "learn_threshold": True,  # soglia imparata per canale (fondo e oscillazione di ogni canale)
+        "auto_spurs": True,       # esclude da sola le portanti fisse non modulate (spurie)
         "sample_rate": 2048000,
         "threshold_db": 10.0,    # SNR minimo per considerare un segnale "rilevante"
         "hang_s": 3.0,           # attesa dopo la fine del segnale prima di riprendere
@@ -5949,6 +5982,7 @@ import time
 import numpy as np
 
 from . import devices, dsp
+from .learn import SPUR_HOLD_WIDTH, ScanLearn, channel_width
 from .acars import AcarsRunner
 from .adsb import AdsbRunner
 from .dab import CHANNELS as DAB_CHANNELS, DabRunner
@@ -6197,6 +6231,8 @@ class Engine(threading.Thread):
         self._last_spec = 0.0
         self._last_sweep = 0.0
         self._cur_fs = None
+        self._learn = None          # fondo per canale e spurie (caricati alla prima scansione)
+        self._learn_saved = time.time()
         self._imd = {}              # prova dell'intermodulazione per finestra: prossima scadenza
         self._imd_raised = {}       # finestre il cui guadagno è appena salito: indice di prima
         self.imd_events = []        # intermodulazioni trovate (le ultime)
@@ -6445,6 +6481,41 @@ class Engine(threading.Thread):
                 if win is None:
                     self.clip_listen = 0.0      # nuova misura con il nuovo guadagno
         return bad
+
+    # --- scanner che impara ------------------------------------------------------------------
+    @property
+    def learn(self):
+        if self._learn is None:
+            st = None
+            path = getattr(self, "learn_path", None)
+            if path and os.path.exists(path):
+                try:
+                    with open(path) as f:
+                        st = json.load(f)
+                    if st.get("model") != self.model_info["type"]:
+                        st = {"spurs": st.get("spurs", {})}     # altro ricevitore: il fondo si reimpara
+                except (OSError, ValueError):
+                    st = None
+            self._learn = ScanLearn(st)
+        return self._learn
+
+    def learn_save(self, force=False):
+        path = getattr(self, "learn_path", None)
+        if not path or self._learn is None or not self._learn.dirty:
+            return
+        if not force and time.time() - self._learn_saved < 300:     # al più ogni 5 minuti (scheda SD)
+            return
+        try:
+            st = self._learn.state()
+            st["model"] = self.model_info["type"]
+            tmp = path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(st, f)
+            os.replace(tmp, path)
+            self._learn.dirty = False
+            self._learn_saved = time.time()
+        except OSError:
+            log.exception("salvataggio dello scanner che impara")
 
     # --- intermodulazione (prova del gradino di guadagno) ----------------------------------
     IMD_EVERY = 120.0           # s tra due prove della stessa finestra
@@ -6795,6 +6866,9 @@ class Engine(threading.Thread):
                     self._close()
                     if self.model_info["type"] != old_type:
                         self.ev.emit({"t": "info", "msg": f"Ricevitore: {self.model_info['label']}"})
+                        if self._learn is not None:
+                            self._learn.base.clear()        # il fondo dei canali dipende dal ricevitore
+                            self._learn.dirty = True
                     if was_scan:
                         self.want_scan = True
                 elif self.sdr is not None:
@@ -7747,6 +7821,14 @@ class Engine(threading.Thread):
             detected = None
 
         if self.state == "hold":
+            h = self.hold
+            if h is not None and now - h["start"] > 2.0 and snr >= thr - 3.0:
+                # per riconoscere una portante fissa non modulata: larghezza e livello durante la sosta
+                w = channel_width(p, LISTEN_FS, -c.offset, c.bw)
+                h["w_max"] = max(h.get("w_max", 0.0), w)
+                h["lv_min"] = min(h.get("lv_min", snr), snr)
+                h["lv_max"] = max(h.get("lv_max", snr), snr)
+                h["lv_n"] = h.get("lv_n", 0) + 1
             self._hold_step(now, snr, thr, detected)
         c.last_detected = detected
 
@@ -7855,14 +7937,29 @@ class Engine(threading.Thread):
                           "floor": round(10 * np.log10(floor), 1)})
         best = None
         cands = []
-        above = snrs >= thr
+        learn = self.learn if scfg.get("learn_threshold", True) or scfg.get("auto_spurs", True) else None
+        if learn is not None and scfg.get("learn_threshold", True):
+            eff = np.array([learn.threshold(ch.freq, thr) for ch in chans])     # soglia imparata per canale
+        else:
+            eff = np.full(len(chans), thr)
+        above = snrs >= eff
+        spur_on = learn is not None and bool(scfg.get("auto_spurs", True))
         for k, (ch, snr) in enumerate(zip(chans, snrs)):
             snr = float(snr)
             if ch.mute:
                 continue            # misurato solo per i vicini
             self.sweep[ch.freq] = snr
             self.sweep_bank[ch.freq] = ch.bank["name"]
+            if spur_on and learn.is_spur(ch.freq):
+                res = learn.spur_seen(ch.freq, snr, channel_width(p, fs, offs[k], bws[k]), thr, self.sweep_count)
+                if res is None:
+                    continue        # portante fissa non modulata: esclusa, ma ancora misurata
+                if res == "modulata":
+                    self.ev.emit({"t": "info", "msg": f"{ch.freq / 1e6:.4f} MHz: la portante fissa si è modulata, "
+                                                      "la frequenza torna normale"})
             if not above[k]:
+                if learn is not None and scfg.get("learn_threshold", True):
+                    learn.observe(ch.freq, snr, thr)
                 continue
             # canali adiacenti: un vicino più forte "trabocca" nel canale e lì vale solo il più forte,
             # salvo che il più debole sia chiaramente un segnale a sé: sopra soglia anche nella metà
@@ -7902,6 +7999,12 @@ class Engine(threading.Thread):
                 if not real.get(k):
                     self.sweep[ch.freq] = min(self.sweep.get(ch.freq, snr), thr - 1.0)
                     continue
+                if spur_on and learn.candidate(ch.freq, snr, channel_width(p, fs, offs[k], bws[k]),
+                                               self.sweep_count, now):
+                    self.ev.emit({"t": "info", "msg": f"{ch.freq / 1e6:.4f} MHz: portante fissa non modulata "
+                                                      "(spuria), esclusa da sola dalla scansione"})
+                    log.info("spuria esclusa: %.4f MHz", ch.freq / 1e6)
+                    continue
                 skipped = self.temp_skip.get(ch.freq, 0) > now
                 if self._needs_confirm(ch.bank) and now - self.dig_ok.get(ch.freq, 0) > 600:
                     # digitale da confermare: nel registro solo dopo il sincronismo del decoder
@@ -7919,6 +8022,7 @@ class Engine(threading.Thread):
         if self.win >= len(self.plan):
             self.win = 0
             self.sweep_count += 1
+            self.learn_save()
         # panoramica: anche a passata non finita (ogni ~1,5 s), così il grafico compare subito
         if self.sweep and now - self._last_sweep > 1.5:
             self._last_sweep = now
@@ -8155,10 +8259,29 @@ class Engine(threading.Thread):
         elif h.get("paused"):
             h["last"] = now                 # in pausa: resta su questa frequenza finché non si riprende
         elif now - h["start"] > float(scfg["max_hold_s"]):
+            self._hold_spur_check(h, ch, now)
             self.temp_skip[ch.freq] = now + float(scfg["skip_s"])
             self._end_hold()
         elif now - h["last"] > float(scfg["hang_s"]):
             self._end_hold()
+
+    def _hold_spur_check(self, h, ch, now):
+        """Sosta arrivata al tempo massimo: se per tutto il tempo il segnale è rimasto una portante stretta
+        (al più 2 kHz) e di livello costante (entro 3 dB), è una portante fissa non modulata e si esclude. Qui
+        la misura è continua (decine di misure al secondo per un minuto), quindi basta una sosta."""
+        scfg = self.cfg.section("scan")
+        if not scfg.get("auto_spurs", True) or ch.bank.get("prio"):
+            return
+        if now - h["last"] > 2.0 or h.get("lv_n", 0) < 100 or self.decoder.calls:
+            return                                  # non presente per tutto il tempo, o è un digitale vero
+        if h.get("w_max", 1e9) <= SPUR_HOLD_WIDTH and h["lv_max"] - h["lv_min"] <= 3.0:
+            self.learn.spurs[ch.freq] = {"level": round((h["lv_max"] + h["lv_min"]) / 2, 1),
+                                         "width": round(h["w_max"]), "since": now, "last": now, "miss": 0}
+            self.learn.dirty = True
+            self.learn_save(force=True)
+            log.info("spuria esclusa durante la sosta: %.4f MHz", ch.freq / 1e6)
+            self.ev.emit({"t": "info", "msg": f"{ch.freq / 1e6:.4f} MHz: portante fissa non modulata (spuria), "
+                                              "esclusa da sola dalla scansione"})
 
     # --- memorie prioritarie ---------------------------------------------------
     def _prio_channels(self):
@@ -10673,6 +10796,152 @@ def gain_label(model, db):
     return f"{db:g} dB"
 __SPECTRA_FINE_FILE__
 
+cat > rtlrx/learn.py <<'__SPECTRA_FINE_FILE__'
+"""Scanner che impara: fondo di ogni canale e portanti fisse (spurie).
+
+Soglia per canale
+    Ogni canale impara il proprio fondo (la mediana del suo SNR quando non c'è un segnale) e quanto oscilla
+    (deviazione mediana assoluta). Si impara solo dalle misure sotto la soglia: una portante sempre presente
+    sopra soglia non diventa mai "fondo" e continua a essere rilevata. Un canale con il fondo più alto (disturbo
+    locale, bordo della finestra) richiede un segnale più alto; uno più quieto della media della finestra (ai
+    bordi il filtro attenua il rumore) diventa un po' più sensibile, fino a 3 dB.
+
+Spurie
+    Una portante stretta (al più 3 kHz a -6 dB), di livello costante (entro ±1,5 dB), vista in almeno 30 passate
+    consecutive e per almeno 2 minuti senza mai allargarsi è una portante fissa non modulata: armonica del quarzo,
+    alimentatore, computer. Viene esclusa: niente Registro, niente sosta. Resta misurata: se si allarga (qualcuno
+    parla sulla frequenza) o sparisce per 20 passate, torna normale.
+"""
+
+import math
+import time
+
+import numpy as np
+
+SPUR_MAX_WIDTH = 3000.0     # Hz a -6 dB, in scansione (1 kHz per bin: una portante pura ne occupa 3)
+SPUR_HOLD_WIDTH = 2000.0    # Hz a -6 dB durante la sosta (234 Hz per bin: portante 0,5 kHz, con tono CTCSS 1,4)
+SPUR_PASSES = 30
+SPUR_SECONDS = 120.0
+SPUR_LEVEL_DB = 1.5         # oscillazione massima del livello
+SPUR_MISS = 20              # passate senza la portante: torna normale
+
+
+def channel_width(p, fs, offset, bw):
+    """Estensione (Hz) del segnale nel canale: dal primo all'ultimo bin sopra un quarto (-6 dB) del più forte,
+    entro ±metà banda. L'estensione e non il conteggio dei bin: un segnale FM modulato da un tono è fatto di
+    righe separate (a 900 Hz l'una dall'altra con un tono di 900 Hz) e con una risoluzione fine i bin occupati
+    sono pochi anche se il segnale si estende per 5 kHz."""
+    n = len(p)
+    kc = n / 2.0 + offset / fs * n
+    half = max(1.0, 0.5 * bw / fs * n)
+    lo, hi = int(max(0, math.floor(kc - half))), int(min(n, math.ceil(kc + half) + 1))
+    seg = p[lo:hi]
+    if len(seg) == 0:
+        return 0.0
+    idx = np.flatnonzero(seg >= seg.max() * 0.25)
+    return float(idx[-1] - idx[0] + 1) * fs / n
+
+
+class ScanLearn:
+    def __init__(self, state=None):
+        st = state or {}
+        self.base = {int(k): v for k, v in st.get("base", {}).items()}       # freq -> [mediana, dev, n]
+        self.spurs = {int(k): v for k, v in st.get("spurs", {}).items()}     # freq -> dati della spuria
+        self.run = {}               # freq -> corsa in corso verso «spuria»
+        self.dirty = False
+
+    def state(self):
+        return {"base": {str(k): v for k, v in self.base.items()},
+                "spurs": {str(k): v for k, v in self.spurs.items()}}
+
+    # --- soglia per canale ---
+    def threshold(self, freq, thr):
+        b = self.base.get(freq)
+        if b is None or b[2] < 8:                # poche misure: soglia normale
+            return thr
+        m, d = b[0], b[1]
+        sigma = 1.4826 * d
+        return max(thr + min(max(m, -3.0), thr - 2.0), m + 4.0 * sigma)
+
+    def observe(self, freq, snr, thr):
+        """Misura senza segnale (sotto la soglia del canale): aggiorna fondo e oscillazione."""
+        if not math.isfinite(snr):
+            return
+        b = self.base.get(freq)
+        if b is None:
+            self.base[freq] = [min(snr, thr - 2.0), 1.0, 1]
+            return
+        if snr >= self.threshold(freq, thr):
+            return
+        m, d, n = b
+        step = max(0.05, 1.0 / (1.0 + 0.3 * n))  # veloce all'inizio, poi lenta
+        m += step if snr > m else -step if snr < m else 0.0
+        r = abs(snr - m)
+        rel = max(0.02, 0.5 / (1.0 + 0.3 * n))
+        d *= (1.0 + rel) if r > d else (1.0 - rel)
+        b[0], b[1], b[2] = min(max(m, -6.0), thr - 2.0), max(d, 0.1), min(n + 1, 100000)
+        self.dirty = True
+
+    # --- spurie ---
+    def is_spur(self, freq):
+        return freq in self.spurs
+
+    def spur_seen(self, freq, snr, width, thr, sweep):
+        """La spuria esclusa è stata misurata in questa passata. Restituisce «modulata» se si è allargata
+        (torna normale), «sparita» dopo SPUR_MISS passate assenti, altrimenti None."""
+        s = self.spurs[freq]
+        if snr < thr:
+            s["miss"] = s.get("miss", 0) + 1
+            if s["miss"] >= SPUR_MISS:
+                del self.spurs[freq]
+                self.dirty = True
+                return "sparita"
+            return None
+        s["miss"] = 0
+        if width > SPUR_MAX_WIDTH:
+            del self.spurs[freq]
+            self.run.pop(freq, None)
+            self.dirty = True
+            return "modulata"
+        s["last"] = time.time()
+        return None
+
+    def candidate(self, freq, snr, width, sweep, now):
+        """Segnale vero (verificato) misurato in questa passata: avanza la corsa verso «spuria». True se lo
+        diventa adesso."""
+        r = self.run.get(freq)
+        narrow = width <= SPUR_MAX_WIDTH
+        if not narrow or (r is not None and (sweep - r["pass"] > 1
+                                             or abs(snr - r["mean"]) > SPUR_LEVEL_DB)):
+            self.run.pop(freq, None)
+            r = None
+            if not narrow:
+                return False
+        if r is None:
+            self.run[freq] = {"n": 1, "t0": now, "mean": snr, "pass": sweep}
+            return False
+        if r["pass"] == sweep:
+            return False                         # già contata in questa passata
+        r["n"] += 1
+        r["pass"] = sweep
+        r["mean"] += (snr - r["mean"]) / r["n"]
+        if r["n"] >= SPUR_PASSES and now - r["t0"] >= SPUR_SECONDS:
+            self.spurs[freq] = {"level": round(r["mean"], 1), "width": round(width), "since": now, "last": now,
+                                "miss": 0}
+            del self.run[freq]
+            self.dirty = True
+            return True
+        return False
+
+    def forget(self, freq=None):
+        if freq is None:
+            self.spurs.clear()
+        else:
+            self.spurs.pop(int(freq), None)
+        self.run.clear()
+        self.dirty = True
+__SPECTRA_FINE_FILE__
+
 cat > rtlrx/app.py <<'__SPECTRA_FINE_FILE__'
 """Server web (aiohttp): API REST, WebSocket per stato e audio, file statici."""
 import argparse
@@ -10811,6 +11080,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
     health = Health(hub, data_dir)
     sats = SatTracker(cfg, hub, data_dir, engine)
     engine.iq_dir = storage.path("iq")
+    engine.learn_path = storage.path("scanner_appreso.json")
     try:
         os.remove(storage.path("trasmettitori.json"))     # archivio lasciato dalla 7.27, non più usato
     except OSError:
@@ -11001,7 +11271,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             clean = {}
             for k, v in body.items():
                 if k in ("autoscan", "enabled", "fm", "dmr_inverted", "learn_modes", "downlink_only", "autostart", "auto",
-                         "auto_squelch", "afc", "bias_tee", "imd_check", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
+                         "auto_squelch", "afc", "bias_tee", "imd_check", "learn_threshold", "auto_spurs", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
                     clean[k] = bool(v)
                 elif k == "freqs":
                     fl = [round(float(x), 4) for x in v][:8]
@@ -12026,6 +12296,33 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
         engine.command("listen", {"freq": freq, "mode": mode, "bw": bw})
         return web.json_response({"ok": True})
 
+    # --- spurie escluse da sole ---------------------------------------------
+    @routes.get("/api/spurs")
+    async def spurs_list(request):
+        lr = engine.learn
+        items = [{"freq": f, "level": v.get("level"), "width": v.get("width"), "since": v.get("since"),
+                  "last": v.get("last")} for f, v in sorted(lr.spurs.items())]
+        return web.json_response({"items": items, "on": bool(cfg.section("scan").get("auto_spurs", True))})
+
+    @routes.post("/api/spurs/forget")
+    async def spurs_forget(request):
+        b = await request.json()
+        engine.learn.forget(None if b.get("all") else int(b.get("freq", 0)))
+        engine.learn_save(force=True)
+        return web.json_response({"ok": True})
+
+    @routes.post("/api/spurs/lock")
+    async def spurs_lock(request):
+        """Spuria esclusa da sola -> esclusione permanente (come «Escludi»)."""
+        b = await request.json()
+        f = int(b.get("freq", 0))
+        if f:
+            cfg.set_lockout(f, True)
+        engine.learn.forget(f)
+        engine.learn_save(force=True)
+        engine.command("reload")
+        return web.json_response({"ok": True})
+
     @routes.post("/api/tune")
     async def tune(request):
         """Sintonia fine dal cursore sotto lo spettro (solo in ascolto)."""
@@ -12313,6 +12610,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
     async def on_cleanup(app):
         # arresto ordinato (systemctl stop/restart): scrive tutto su disco
         try:
+            engine.learn_save(force=True)
             engine.acars.stop()
             engine.aprs.stop()
             store.db.commit()
@@ -12490,7 +12788,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.32</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.33</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -12679,6 +12977,8 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
       <h3>Frequenze escluse <small>(lockout)</small></h3>
       <ul id="lockList" class="live"></ul>
       <div class="row"><input id="lockFreq" class="fqin" type="text" inputmode="decimal" autocomplete="off" placeholder="MHz"><button id="btnLockAdd">Escludi</button></div>
+      <h3>Spurie escluse da Spectra <small title="Portanti fisse non modulate (armoniche del quarzo, alimentatori, computer) riconosciute da sole: strette, di livello costante, sempre presenti. Restano misurate: se si modulano o spariscono tornano normali.">(portanti fisse)</small></h3>
+      <ul id="spurList" class="live"></ul>
       <h3>In pausa temporanea</h3>
       <ul id="skipList" class="live"></ul>
       <button id="btnClearSkip">Riattiva tutte</button>
@@ -12977,6 +13277,8 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
     </div>
     <label>Correzione PPM<input name="device.ppm" type="number" step="1"></label>
     <label>Soglia SNR (dB, consigliata 10-12)<input name="scan.threshold_db" type="number" step="0.5"></label>
+    <label class="check" title="Ogni canale impara il proprio fondo e quanto oscilla, solo dalle misure senza segnale: un canale con un disturbo locale richiede un segnale più alto, uno più quieto (bordi della finestra) diventa un po' più sensibile. Una portante sempre presente sopra soglia non viene mai imparata come fondo."><input type="checkbox" name="scan.learn_threshold"> Soglia imparata per canale</label>
+    <label class="check" title="Portanti strette, di livello costante e sempre presenti (armoniche del quarzo, alimentatori, computer) vengono escluse da sole dalla scansione. Tornano normali se si modulano o spariscono."><input type="checkbox" name="scan.auto_spurs"> Escludi da sola le spurie (portanti fisse)</label>
     <label>Squelch (dB)<input name="listen.squelch_db" type="number" step="0.5"></label>
     <label class="check"><input type="checkbox" name="listen.auto_squelch"> Squelch automatico</label>
     <label class="check"><input type="checkbox" name="recording.enabled"> Registra ogni chiamata (WAV)</label>
@@ -13648,7 +13950,7 @@ const HANDLERS = {
   hold: m => { },
   resume: () => { },
   error: m => toast(m.msg),
-  info: m => toast(m.msg, true),
+  info: m => { toast(m.msg, true); if (/spuria|portante fissa/.test(m.msg || '')) loadSpurs(true); },
   call: m => addLiveCall(m),
   acars: m => addAcars(m),
   calib: m => onCalib(m),
@@ -14349,6 +14651,7 @@ async function lockout(fmhz, add) {
   const r = await api('POST', '/api/lockout', { freq_mhz: fmhz, add }); CFG.lockout = r.lockout; renderLockout();
 }
 function renderLockout() {
+  loadSpurs(false);
   const ul = $('#lockList'); ul.innerHTML = CFG.lockout.length ? '' : '<li class="muted">nessuna</li>';
   for (const f of CFG.lockout) {
     const li = document.createElement('li');
@@ -14357,6 +14660,23 @@ function renderLockout() {
     ul.appendChild(li);
   }
 }
+/* spurie escluse da Spectra (portanti fisse non modulate) */
+let lastSpurs = '';
+async function loadSpurs(force) {
+  let r; try { r = await api('GET', '/api/spurs'); } catch (_) { return; }
+  const k = JSON.stringify(r.items.map(x => x.freq)); if (!force && k === lastSpurs) return; lastSpurs = k;
+  const ul = $('#spurList');
+  ul.innerHTML = r.items.length ? '' : `<li class="muted">${r.on ? 'nessuna' : 'riconoscimento spento'}</li>`;
+  for (const x of r.items) {
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="mono" title="Livello ${x.level} dB, larghezza ${(x.width / 1000).toFixed(1).replace('.', ',')} kHz">${fmtF(x.freq)}</span> <button title="Torna normale (se è ancora una portante fissa verrà riconosciuta di nuovo)">Ripristina</button><button title="Esclusione permanente, come «Escludi»">Escludi per sempre</button>`;
+    const [b1, b2] = $$('button', li);
+    b1.onclick = async () => { await api('POST', '/api/spurs/forget', { freq: x.freq }); loadSpurs(true); };
+    b2.onclick = async () => { await api('POST', '/api/spurs/lock', { freq: x.freq }); CFG.lockout = [...new Set([...CFG.lockout, x.freq])].sort((a, b) => a - b); renderLockout(); loadSpurs(true); };
+    ul.appendChild(li);
+  }
+}
+setInterval(() => { if ($('#spurList').offsetParent) loadSpurs(false); }, 10000);
 let lastSkips = '';
 function renderSkips(list) {
   const k = list.join(','); if (k === lastSkips) return; lastSkips = k;

@@ -14,7 +14,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.32</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.33</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -203,6 +203,8 @@
       <h3>Frequenze escluse <small>(lockout)</small></h3>
       <ul id="lockList" class="live"></ul>
       <div class="row"><input id="lockFreq" class="fqin" type="text" inputmode="decimal" autocomplete="off" placeholder="MHz"><button id="btnLockAdd">Escludi</button></div>
+      <h3>Spurie escluse da Spectra <small title="Portanti fisse non modulate (armoniche del quarzo, alimentatori, computer) riconosciute da sole: strette, di livello costante, sempre presenti. Restano misurate: se si modulano o spariscono tornano normali.">(portanti fisse)</small></h3>
+      <ul id="spurList" class="live"></ul>
       <h3>In pausa temporanea</h3>
       <ul id="skipList" class="live"></ul>
       <button id="btnClearSkip">Riattiva tutte</button>
@@ -501,6 +503,8 @@
     </div>
     <label>Correzione PPM<input name="device.ppm" type="number" step="1"></label>
     <label>Soglia SNR (dB, consigliata 10-12)<input name="scan.threshold_db" type="number" step="0.5"></label>
+    <label class="check" title="Ogni canale impara il proprio fondo e quanto oscilla, solo dalle misure senza segnale: un canale con un disturbo locale richiede un segnale più alto, uno più quieto (bordi della finestra) diventa un po' più sensibile. Una portante sempre presente sopra soglia non viene mai imparata come fondo."><input type="checkbox" name="scan.learn_threshold"> Soglia imparata per canale</label>
+    <label class="check" title="Portanti strette, di livello costante e sempre presenti (armoniche del quarzo, alimentatori, computer) vengono escluse da sole dalla scansione. Tornano normali se si modulano o spariscono."><input type="checkbox" name="scan.auto_spurs"> Escludi da sola le spurie (portanti fisse)</label>
     <label>Squelch (dB)<input name="listen.squelch_db" type="number" step="0.5"></label>
     <label class="check"><input type="checkbox" name="listen.auto_squelch"> Squelch automatico</label>
     <label class="check"><input type="checkbox" name="recording.enabled"> Registra ogni chiamata (WAV)</label>

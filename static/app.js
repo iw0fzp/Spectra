@@ -121,7 +121,7 @@ const HANDLERS = {
   hold: m => { },
   resume: () => { },
   error: m => toast(m.msg),
-  info: m => toast(m.msg, true),
+  info: m => { toast(m.msg, true); if (/spuria|portante fissa/.test(m.msg || '')) loadSpurs(true); },
   call: m => addLiveCall(m),
   acars: m => addAcars(m),
   calib: m => onCalib(m),
@@ -822,6 +822,7 @@ async function lockout(fmhz, add) {
   const r = await api('POST', '/api/lockout', { freq_mhz: fmhz, add }); CFG.lockout = r.lockout; renderLockout();
 }
 function renderLockout() {
+  loadSpurs(false);
   const ul = $('#lockList'); ul.innerHTML = CFG.lockout.length ? '' : '<li class="muted">nessuna</li>';
   for (const f of CFG.lockout) {
     const li = document.createElement('li');
@@ -830,6 +831,23 @@ function renderLockout() {
     ul.appendChild(li);
   }
 }
+/* spurie escluse da Spectra (portanti fisse non modulate) */
+let lastSpurs = '';
+async function loadSpurs(force) {
+  let r; try { r = await api('GET', '/api/spurs'); } catch (_) { return; }
+  const k = JSON.stringify(r.items.map(x => x.freq)); if (!force && k === lastSpurs) return; lastSpurs = k;
+  const ul = $('#spurList');
+  ul.innerHTML = r.items.length ? '' : `<li class="muted">${r.on ? 'nessuna' : 'riconoscimento spento'}</li>`;
+  for (const x of r.items) {
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="mono" title="Livello ${x.level} dB, larghezza ${(x.width / 1000).toFixed(1).replace('.', ',')} kHz">${fmtF(x.freq)}</span> <button title="Torna normale (se è ancora una portante fissa verrà riconosciuta di nuovo)">Ripristina</button><button title="Esclusione permanente, come «Escludi»">Escludi per sempre</button>`;
+    const [b1, b2] = $$('button', li);
+    b1.onclick = async () => { await api('POST', '/api/spurs/forget', { freq: x.freq }); loadSpurs(true); };
+    b2.onclick = async () => { await api('POST', '/api/spurs/lock', { freq: x.freq }); CFG.lockout = [...new Set([...CFG.lockout, x.freq])].sort((a, b) => a - b); renderLockout(); loadSpurs(true); };
+    ul.appendChild(li);
+  }
+}
+setInterval(() => { if ($('#spurList').offsetParent) loadSpurs(false); }, 10000);
 let lastSkips = '';
 function renderSkips(list) {
   const k = list.join(','); if (k === lastSkips) return; lastSkips = k;

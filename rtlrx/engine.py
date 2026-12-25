@@ -12,6 +12,7 @@ import time
 import numpy as np
 
 from . import devices, dsp
+from .learn import SPUR_HOLD_WIDTH, ScanLearn, channel_width
 from .acars import AcarsRunner
 from .adsb import AdsbRunner
 from .dab import CHANNELS as DAB_CHANNELS, DabRunner
@@ -260,6 +261,8 @@ class Engine(threading.Thread):
         self._last_spec = 0.0
         self._last_sweep = 0.0
         self._cur_fs = None
+        self._learn = None          # fondo per canale e spurie (caricati alla prima scansione)
+        self._learn_saved = time.time()
         self._imd = {}              # prova dell'intermodulazione per finestra: prossima scadenza
         self._imd_raised = {}       # finestre il cui guadagno è appena salito: indice di prima
         self.imd_events = []        # intermodulazioni trovate (le ultime)
@@ -508,6 +511,41 @@ class Engine(threading.Thread):
                 if win is None:
                     self.clip_listen = 0.0      # nuova misura con il nuovo guadagno
         return bad
+
+    # --- scanner che impara ------------------------------------------------------------------
+    @property
+    def learn(self):
+        if self._learn is None:
+            st = None
+            path = getattr(self, "learn_path", None)
+            if path and os.path.exists(path):
+                try:
+                    with open(path) as f:
+                        st = json.load(f)
+                    if st.get("model") != self.model_info["type"]:
+                        st = {"spurs": st.get("spurs", {})}     # altro ricevitore: il fondo si reimpara
+                except (OSError, ValueError):
+                    st = None
+            self._learn = ScanLearn(st)
+        return self._learn
+
+    def learn_save(self, force=False):
+        path = getattr(self, "learn_path", None)
+        if not path or self._learn is None or not self._learn.dirty:
+            return
+        if not force and time.time() - self._learn_saved < 300:     # al più ogni 5 minuti (scheda SD)
+            return
+        try:
+            st = self._learn.state()
+            st["model"] = self.model_info["type"]
+            tmp = path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(st, f)
+            os.replace(tmp, path)
+            self._learn.dirty = False
+            self._learn_saved = time.time()
+        except OSError:
+            log.exception("salvataggio dello scanner che impara")
 
     # --- intermodulazione (prova del gradino di guadagno) ----------------------------------
     IMD_EVERY = 120.0           # s tra due prove della stessa finestra
@@ -858,6 +896,9 @@ class Engine(threading.Thread):
                     self._close()
                     if self.model_info["type"] != old_type:
                         self.ev.emit({"t": "info", "msg": f"Ricevitore: {self.model_info['label']}"})
+                        if self._learn is not None:
+                            self._learn.base.clear()        # il fondo dei canali dipende dal ricevitore
+                            self._learn.dirty = True
                     if was_scan:
                         self.want_scan = True
                 elif self.sdr is not None:
@@ -1810,6 +1851,14 @@ class Engine(threading.Thread):
             detected = None
 
         if self.state == "hold":
+            h = self.hold
+            if h is not None and now - h["start"] > 2.0 and snr >= thr - 3.0:
+                # per riconoscere una portante fissa non modulata: larghezza e livello durante la sosta
+                w = channel_width(p, LISTEN_FS, -c.offset, c.bw)
+                h["w_max"] = max(h.get("w_max", 0.0), w)
+                h["lv_min"] = min(h.get("lv_min", snr), snr)
+                h["lv_max"] = max(h.get("lv_max", snr), snr)
+                h["lv_n"] = h.get("lv_n", 0) + 1
             self._hold_step(now, snr, thr, detected)
         c.last_detected = detected
 
@@ -1918,14 +1967,29 @@ class Engine(threading.Thread):
                           "floor": round(10 * np.log10(floor), 1)})
         best = None
         cands = []
-        above = snrs >= thr
+        learn = self.learn if scfg.get("learn_threshold", True) or scfg.get("auto_spurs", True) else None
+        if learn is not None and scfg.get("learn_threshold", True):
+            eff = np.array([learn.threshold(ch.freq, thr) for ch in chans])     # soglia imparata per canale
+        else:
+            eff = np.full(len(chans), thr)
+        above = snrs >= eff
+        spur_on = learn is not None and bool(scfg.get("auto_spurs", True))
         for k, (ch, snr) in enumerate(zip(chans, snrs)):
             snr = float(snr)
             if ch.mute:
                 continue            # misurato solo per i vicini
             self.sweep[ch.freq] = snr
             self.sweep_bank[ch.freq] = ch.bank["name"]
+            if spur_on and learn.is_spur(ch.freq):
+                res = learn.spur_seen(ch.freq, snr, channel_width(p, fs, offs[k], bws[k]), thr, self.sweep_count)
+                if res is None:
+                    continue        # portante fissa non modulata: esclusa, ma ancora misurata
+                if res == "modulata":
+                    self.ev.emit({"t": "info", "msg": f"{ch.freq / 1e6:.4f} MHz: la portante fissa si è modulata, "
+                                                      "la frequenza torna normale"})
             if not above[k]:
+                if learn is not None and scfg.get("learn_threshold", True):
+                    learn.observe(ch.freq, snr, thr)
                 continue
             # canali adiacenti: un vicino più forte "trabocca" nel canale e lì vale solo il più forte,
             # salvo che il più debole sia chiaramente un segnale a sé: sopra soglia anche nella metà
@@ -1965,6 +2029,12 @@ class Engine(threading.Thread):
                 if not real.get(k):
                     self.sweep[ch.freq] = min(self.sweep.get(ch.freq, snr), thr - 1.0)
                     continue
+                if spur_on and learn.candidate(ch.freq, snr, channel_width(p, fs, offs[k], bws[k]),
+                                               self.sweep_count, now):
+                    self.ev.emit({"t": "info", "msg": f"{ch.freq / 1e6:.4f} MHz: portante fissa non modulata "
+                                                      "(spuria), esclusa da sola dalla scansione"})
+                    log.info("spuria esclusa: %.4f MHz", ch.freq / 1e6)
+                    continue
                 skipped = self.temp_skip.get(ch.freq, 0) > now
                 if self._needs_confirm(ch.bank) and now - self.dig_ok.get(ch.freq, 0) > 600:
                     # digitale da confermare: nel registro solo dopo il sincronismo del decoder
@@ -1982,6 +2052,7 @@ class Engine(threading.Thread):
         if self.win >= len(self.plan):
             self.win = 0
             self.sweep_count += 1
+            self.learn_save()
         # panoramica: anche a passata non finita (ogni ~1,5 s), così il grafico compare subito
         if self.sweep and now - self._last_sweep > 1.5:
             self._last_sweep = now
@@ -2218,10 +2289,29 @@ class Engine(threading.Thread):
         elif h.get("paused"):
             h["last"] = now                 # in pausa: resta su questa frequenza finché non si riprende
         elif now - h["start"] > float(scfg["max_hold_s"]):
+            self._hold_spur_check(h, ch, now)
             self.temp_skip[ch.freq] = now + float(scfg["skip_s"])
             self._end_hold()
         elif now - h["last"] > float(scfg["hang_s"]):
             self._end_hold()
+
+    def _hold_spur_check(self, h, ch, now):
+        """Sosta arrivata al tempo massimo: se per tutto il tempo il segnale è rimasto una portante stretta
+        (al più 2 kHz) e di livello costante (entro 3 dB), è una portante fissa non modulata e si esclude. Qui
+        la misura è continua (decine di misure al secondo per un minuto), quindi basta una sosta."""
+        scfg = self.cfg.section("scan")
+        if not scfg.get("auto_spurs", True) or ch.bank.get("prio"):
+            return
+        if now - h["last"] > 2.0 or h.get("lv_n", 0) < 100 or self.decoder.calls:
+            return                                  # non presente per tutto il tempo, o è un digitale vero
+        if h.get("w_max", 1e9) <= SPUR_HOLD_WIDTH and h["lv_max"] - h["lv_min"] <= 3.0:
+            self.learn.spurs[ch.freq] = {"level": round((h["lv_max"] + h["lv_min"]) / 2, 1),
+                                         "width": round(h["w_max"]), "since": now, "last": now, "miss": 0}
+            self.learn.dirty = True
+            self.learn_save(force=True)
+            log.info("spuria esclusa durante la sosta: %.4f MHz", ch.freq / 1e6)
+            self.ev.emit({"t": "info", "msg": f"{ch.freq / 1e6:.4f} MHz: portante fissa non modulata (spuria), "
+                                              "esclusa da sola dalla scansione"})
 
     # --- memorie prioritarie ---------------------------------------------------
     def _prio_channels(self):
