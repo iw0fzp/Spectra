@@ -118,10 +118,32 @@ class AutoGain:
         self.imax = max([i for i, x in enumerate(self.g) if x <= gmax + 0.05] or [0])
         self.idx = {}
         self.calm = {}
+        self.cap = {}               # limite temporaneo per sintonia: (indice massimo, scadenza), dopo intermodulazione
+
+    def limit(self, key):
+        c = self.cap.get(key)
+        if c is None:
+            return self.imax
+        if time.monotonic() > c[1]:
+            del self.cap[key]
+            return self.imax
+        return min(c[0], self.imax)
+
+    def set_cap(self, key, idx, secs):
+        """Il guadagno di questa sintonia non supera idx per secs secondi (intermodulazione trovata sopra)."""
+        idx = max(0, min(int(idx), self.imax))
+        self.cap[key] = (idx, time.monotonic() + secs)
+        if self.idx.get(key, self.imax) > idx:
+            self.idx[key] = idx
+        self.calm[key] = 0
 
     def gain(self, key, near=None):
         if key not in self.idx and near is not None and near in self.idx:
             self.idx[key] = self.idx[near]      # parte dal guadagno della finestra che contiene la frequenza
+            if near in self.cap and key not in self.cap:
+                self.cap[key] = self.cap[near]  # e ne eredita il limite
+        if self.idx.get(key, self.imax) > self.limit(key):
+            self.idx[key] = self.limit(key)
         return self.g[self.idx.get(key, self.imax)]
 
     def update(self, key, clip, peak, up_after):
@@ -132,7 +154,7 @@ class AutoGain:
         if bad or peak > self.PEAK_HI:
             j = max(0, i - (3 if clip > 1e-2 else 2 if bad else 1))
             self.calm[key] = 0
-        elif peak < self.PEAK_LO and i < self.imax:
+        elif peak < self.PEAK_LO and i < self.limit(key):
             self.calm[key] = self.calm.get(key, 0) + 1
             if self.calm[key] >= up_after:
                 j, self.calm[key] = i + 1, 0
@@ -238,6 +260,9 @@ class Engine(threading.Thread):
         self._last_spec = 0.0
         self._last_sweep = 0.0
         self._cur_fs = None
+        self._imd = {}              # prova dell'intermodulazione per finestra: prossima scadenza
+        self._imd_raised = {}       # finestre il cui guadagno è appena salito: indice di prima
+        self.imd_events = []        # intermodulazioni trovate (le ultime)
         self.model_info = None
         self._refresh_model()       # ricevitore scelto e campionamenti
         self.status["receiver"] = self.model_info["label"]
@@ -474,12 +499,135 @@ class Engine(threading.Thread):
         bad = False
         if self.agc is not None:
             key = win if win is not None else ("L", self.chain.freq if self.chain is not None else 0)
+            i_old = self.agc.idx.get(key, self.agc.imax)
             g, bad = self.agc.update(key, f, peak, up_after=3 if win is not None else 40)
+            if win is not None and self.agc.idx.get(key, self.agc.imax) > i_old:
+                self._imd_raised[win] = i_old       # alla prossima lettura si verifica il gradino
             if g is not None:
                 self._set_gain(g)
                 if win is None:
                     self.clip_listen = 0.0      # nuova misura con il nuovo guadagno
         return bad
+
+    # --- intermodulazione (prova del gradino di guadagno) ----------------------------------
+    IMD_EVERY = 120.0           # s tra due prove della stessa finestra
+    IMD_STRONG_DB = 30.0        # serve un segnale almeno 30 dB sopra il fondo per produrre copie visibili
+    IMD_STEP_DB = 6.0           # gradino di guadagno della prova
+    IMD_CAP_S = 900.0           # dopo un'intermodulazione il guadagno resta limitato per 15 minuti
+
+    def _imd_on(self):
+        return self.agc is not None and bool(self.cfg.section("scan").get("imd_check", True))
+
+    def _imd_psd(self, gain, nblock, nfft, settle):
+        """Spettro medio a un guadagno dato, sulla sintonia attuale (lettura diretta, campioni grezzi)."""
+        self._set_gain(gain)
+        if self._read(settle) is None:
+            return None
+        x = self._read(nblock)
+        if x is None:
+            return None
+        return dsp.patch_dc(dsp.psd_segments(x, nfft, SCAN_SEGS).mean(axis=0))
+
+    def _imd_lower(self, i):
+        """Indice del guadagno circa IMD_STEP_DB più basso (almeno un passo)."""
+        g = self.agc.g
+        cands = [k for k in range(i) if g[k] <= g[i] - self.IMD_STEP_DB + 0.3]
+        return cands[-1] if cands else max(0, i - 1)
+
+    def _imd_test(self, key, i, i_lo, p_hi, nblock, nfft, settle):
+        """Prova con conferma: spettro al guadagno basso, confronto con quello alto appena letto, poi una terza
+        lettura al guadagno alto e secondo confronto. Le copie devono comparire in entrambi: un trasmettitore che
+        si accende o si spegne tra una lettura e l'altra non le riproduce. Restituisce il verdetto o None."""
+        g = self.agc.g
+        dg = g[i] - g[i_lo]
+        if dg < 2.0:
+            return None
+        p_lo = self._imd_psd(g[i_lo], nblock, nfft, settle)
+        if p_lo is None:
+            return None
+        r1 = dsp.imd_compare(p_lo, p_hi, dg)
+        if not r1["overload"] or r1["scene"]:
+            self._set_gain(g[i])
+            return None
+        p_hi2 = self._imd_psd(g[i], nblock, nfft, settle)
+        if p_hi2 is None:
+            return None
+        r2 = dsp.imd_compare(p_lo, p_hi2, dg)
+        if not r2["overload"] or r2["scene"]:
+            return None
+        same = any(abs(a - b) <= 6 for a in r1["bins"] for b in r2["bins"])
+        compressed = r1["slope"] < 0.6 and r2["slope"] < 0.6
+        if not (same or compressed):
+            return None
+        r2["dg"] = dg
+        return r2
+
+    def _imd_verdict(self, key, center, fs, nfft, i, i_lo, r):
+        g = self.agc.g
+        self.agc.set_cap(key, i_lo, self.IMD_CAP_S)
+        self._set_gain(g[i_lo])
+        freqs = [round((center + (b - nfft // 2) * fs / nfft) / 1e6, 4) for b in r["bins"]]
+        ev = {"ts": time.time(), "center": center, "from": g[i], "to": g[i_lo], "freqs": freqs[:6],
+              "compressed": r["slope"] < 0.6}
+        self.imd_events.append(ev)
+        del self.imd_events[:-20]
+        where = ", ".join(f"{f:.4f}" for f in freqs[:4]) if freqs else "nella banda"
+        log.info("intermodulazione intorno a %.3f MHz (copie a %s): guadagno da %g a %g dB",
+                 center / 1e6, where, g[i], g[i_lo])
+        self.ev.emit({"t": "info", "msg": f"Intermodulazione evitata intorno a {center / 1e6:.3f} MHz "
+                                          f"(copie false a {where} MHz): guadagno da {g[i]:g} a {g[i_lo]:g} dB"})
+
+    def _imd_scan(self, wc, p, floor, now):
+        """Prova del gradino in scansione: quando il guadagno di una finestra è appena salito e, ogni
+        IMD_EVERY secondi, nelle finestre con segnali forti. True se l'intermodulazione è confermata."""
+        if not self._imd_on():
+            return False
+        i = self.agc.idx.get(wc, self.agc.imax)
+        raised = self._imd_raised.pop(wc, None)
+        st = self._imd.get(wc, 0.0)         # finestra mai provata: alla prima visita, prima di cercare segnali
+        if raised is None and now < st:
+            return False
+        # le prove successive sparse nel tempo, così non capitano tutte nello stesso giro
+        nxt = now + self.IMD_EVERY * float(np.random.uniform(0.8, 1.2))
+        if i == 0 or float(p.max()) < floor * 10 ** (self.IMD_STRONG_DB / 10):
+            self._imd[wc] = nxt
+            return False
+        self._imd[wc] = nxt
+        i_lo = raised if raised is not None and raised < i else self._imd_lower(i)
+        r = self._imd_test(wc, i, i_lo, p, self.scan_block, self.scan_nfft, self.scan_settle)
+        if r is None:
+            return False
+        self._imd_verdict(wc, wc, self.scan_fs, self.scan_nfft, i, i_lo, r)
+        # si riprova alla prossima visita, prima di cercare segnali: se le copie restano si scende ancora, e lo
+        # scanner non cerca mai segnali in una lettura dove il confronto non è risultato pulito
+        self._imd[wc] = 0.0
+        return True
+
+    def _imd_listen_start(self, freq, center):
+        """All'avvio dell'ascolto: prova sui campioni grezzi (circa 1 MHz di banda con le RTL-SDR), che
+        comprendono anche i segnali forti fuori dal canale. Se c'è intermodulazione il guadagno scende (fino a
+        tre volte); il guadagno provato diventa il tetto dell'ascolto, così il guadagno automatico non risale
+        oltre quello che è stato verificato."""
+        if not self._imd_on():
+            return
+        key = ("L", freq)
+        nfft = self.listen_fs // 1000
+        nblock, settle = nfft * 96, nfft * 8
+        for _ in range(3):
+            i = self.agc.idx.get(key, self.agc.imax)
+            if i == 0:
+                return
+            p = self._imd_psd(self.agc.g[i], nblock, nfft, settle)
+            if p is None:
+                return
+            if float(p.max()) < dsp.noise_floor(p) * 10 ** (self.IMD_STRONG_DB / 10):
+                return                          # niente di abbastanza forte da produrre copie
+            i_lo = self._imd_lower(i)
+            r = self._imd_test(key, i, i_lo, p, nblock, nfft, settle)
+            if r is None:
+                self.agc.set_cap(key, i, self.IMD_CAP_S)
+                return
+            self._imd_verdict(key, center, self.listen_fs, nfft, i, i_lo, r)
 
     def _clip_now(self):
         if self.state in ("scan", "paused") or (self.state == "memscan" and not self.chain):
@@ -1330,6 +1478,9 @@ class Engine(threading.Thread):
             self._set_gain(self.agc.gain(("L", freq), near=near))
         self.sdr.center_freq = freq + off
         self._async_flush()
+        if self.agc is not None:
+            self._imd_listen_start(freq, freq + off)
+            self._set_gain(self.agc.gain(("L", freq)))
         self._pre = self._new_pre()
         self.chain = ListenChain(freq, mode, bw, off)
         if self._afc_on(self.chain) and self.afc_ppm is not None:
@@ -1747,6 +1898,10 @@ class Engine(threading.Thread):
         segs = dsp.psd_segments(x, self.scan_nfft, SCAN_SEGS)
         p = dsp.patch_dc(segs.mean(axis=0))
         floor = dsp.noise_floor(p)
+        if self._imd_scan(wc, p, floor, now):
+            # intermodulazione confermata: questa lettura contiene copie false. Il guadagno è già stato
+            # abbassato; la finestra si rimisura al prossimo giro
+            return
         peak = [ch.bank.get("mode") in PEAK_MODES for ch in chans]
         snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=peak)
         # segnali a burst (DMR in diretta, dPMR a pacchetti): la media sui 48 ms li attenua fino a 10 dB.
@@ -2208,7 +2363,9 @@ class Engine(threading.Thread):
         if not force and now - self._last_status < 0.2:
             return
         self._last_status = now
+        recent = [e for e in self.imd_events if time.time() - e["ts"] < 120]
         s = {"t": "status", "state": self.state, "sweeps": self.sweep_count, "receiver": self.model_info["label"],
+             "imd": recent[-1] if recent else None,
              "device": self.sdr is not None, "sim": self.sim,
              "autoscan": bool(self.cfg.section("general").get("autoscan")),
              "waiting": self.want_scan and self.state == "idle"}

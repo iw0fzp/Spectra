@@ -395,3 +395,72 @@ def patch_dc(p, half=2):
     p = p.copy()
     p[k - half:k + half + 1] = np.median(ref)
     return p
+
+
+def imd_compare(p_lo, p_hi, dg, n_lo=96, n_hi=96):
+    """Intermodulazione con il gradino di guadagno: confronta due spettri medi (potenza lineare per bin) presi
+    a pochi istanti di distanza, il primo con il guadagno più basso di dg dB.
+
+    Un segnale vero sale di 1 dB per ogni dB di guadagno; un prodotto d'intermodulazione nato nello stadio
+    d'ingresso sale di 2-3 dB per dB (terz'ordine: 3). Una riga che sale almeno il doppio del gradino e almeno
+    3 dB più di lui, o che emerge dal fondo più in fretta del gradino, è un prodotto del ricevitore.
+    Una riga che cambia più di quanto qualsiasi stadio possa fare (oltre 3 dB per dB e 6 dB di margine) vuol
+    dire che nel frattempo è cambiata la scena (un trasmettitore che si accende o si spegne): niente verdetto.
+    Si guarda a due scale: righe strette (3 bin) e a larghezza di canale (11 bin), perché il prodotto di due
+    segnali FM modulati si allarga su 15-20 kHz e bin per bin può restare sotto la soglia.
+    Restituisce un dizionario: overload, spurs (prodotti trovati), bins, scene (scena cambiata), slope (dB di
+    crescita dei segnali forti per dB di guadagno: sotto 0,6 lo stadio è compresso).
+    """
+    lo = np.asarray(p_lo, np.float64)
+    hi = np.asarray(p_hi, np.float64)
+    n = min(len(lo), len(hi))
+    out = {"overload": False, "spurs": 0, "bins": [], "scene": False, "slope": 1.0, "valid": False}
+    if n < 64 or dg < 2.0:
+        return out
+    lo, hi = lo[:n], hi[:n]
+    use = np.ones(n, bool)
+    edge = max(3, n // 20)                                 # bordi: lì taglia il filtro antiripiegamento
+    use[:edge] = use[n - edge:] = False
+    use[n // 2 - 3:n // 2 + 4] = False                     # il picco della componente continua
+    found = []
+    for width in (3, 11):
+        kw = np.ones(width) / width
+        sl = 10 * np.log10(np.convolve(lo, kw, "same") + 1e-30)
+        sh = 10 * np.log10(np.convolve(hi, kw, "same") + 1e-30)
+        floor_lo = float(np.percentile(sl, 25))
+        floor_hi = float(np.percentile(sh, 25))
+        # dispersione di due medie di rumore: 4,34 dB / sqrt(medie indipendenti) per bin; la media su w bin
+        # vicini (finestra di Hann) vale circa w/2 bin indipendenti
+        sigma = 4.34 * np.sqrt((1.0 / max(n_lo, 1) + 1.0 / max(n_hi, 1)) / max(1.5, width / 2.0))
+        guard = max(0.0, 4.0 * sigma - 3.0)
+        rise = sh - sl
+        clear = (sh >= floor_hi + 10) | (sl >= floor_lo + 10)
+        if np.any(use & clear & (np.abs(rise - dg) > 2.0 * dg + 6.0 + guard)):
+            out.update(scene=True, valid=True)
+            return out
+        strong_hi = use & (sh >= floor_hi + 8)            # con 96 medie 8 dB sopra il fondo sono una riga certa
+        # (quasi) sparite nel fondo al guadagno basso: un segnale vero scende esattamente del gradino, e il rumore
+        # che gli si somma lo fa semmai sembrare più alto, mai più basso. Se dovrebbe stare a sh - dg (almeno 4 dB
+        # sopra il fondo basso) e invece manca di almeno 3 dB, è sceso più del gradino: è un prodotto. Vale anche
+        # quando il fondo non segue il guadagno (a guadagni bassi comanda il rumore di quantizzazione del
+        # convertitore). Un trasmettitore che si spegne tra due letture lo esclude la conferma con una terza lettura
+        expect = sh - dg
+        from_floor = strong_hi & (sl < floor_lo + 3) & (expect >= floor_lo + 4) & (expect - sl >= 3.0 + guard)
+        # presenti anche al guadagno basso (da 3 dB sopra il fondo in su: lì il rumore gonfia il livello basso,
+        # quindi la salita misurata è semmai minore di quella vera e la regola resta prudente)
+        grown = strong_hi & (sl >= floor_lo + 3) & (rise > 2.0 * dg + guard) & (rise - dg > 3.0 + guard)
+        found.extend(np.flatnonzero(from_floor | grown).tolist())
+        if width == 3:
+            # crescita dei segnali forti (presenti anche al guadagno basso): meno di 0,6 dB per dB = compressione
+            sel = use & (sl >= floor_lo + 10)
+            if np.any(sel):
+                out["slope"] = float((10 * np.log10(hi[sel].sum()) - 10 * np.log10(lo[sel].sum())) / dg)
+    groups = []
+    for b in sorted(set(found)):                          # bin vicini di uno stesso prodotto: uno solo
+        if not groups or b > groups[-1][-1] + 6:
+            groups.append([b])
+        else:
+            groups[-1].append(b)
+    out.update(valid=True, spurs=len(groups), bins=[int(round(np.mean(g))) for g in groups])
+    out["overload"] = out["spurs"] >= 1 or out["slope"] < 0.6
+    return out

@@ -392,6 +392,15 @@ le sue impostazioni.
   passo, con 34 (passo 17) come tetto di base; in testata compare il passo in uso. Con un guadagno fisso, **Trova il guadagno giusto** prova i
   guadagni dal più alto in giù sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti,
   e propone il più alto senza saturazione; **Applica** lo imposta.
+- **Evita l'intermodulazione** (con il guadagno «auto», attivo di base): un trasmettitore forte vicino può far
+  nascere nello stadio d'ingresso della chiavetta copie false su altre frequenze anche senza portarla a fondo
+  scala, e lo scanner le scambierebbe per segnali. Spectra lo controlla da sola: nelle finestre con segnali
+  forti (alla prima visita, poi ogni due minuti circa, e ogni volta che il guadagno vorrebbe salire) prova un
+  gradino di guadagno 6 dB più basso. Un segnale vero scende di 6 dB, una copia falsa di 12-18: se ne trova,
+  ripete la prova per conferma (così un trasmettitore che si accende o si spegne nel frattempo non la inganna),
+  abbassa il guadagno solo in quella zona e lo tiene lì per 15 minuti, e in quella lettura non cerca segnali.
+  La stessa prova si fa all'avvio dell'ascolto, su circa 1 MHz di banda intorno alla frequenza. Quando succede,
+  sotto la frequenza compare per due minuti un avviso con le frequenze delle copie e il guadagno scelto.
 - **Correzione PPM**: errore di frequenza della chiavetta.
 - **Soglia SNR** dello scanner e **Squelch** dell'ascolto.
 - **Squelch automatico**.
@@ -511,7 +520,7 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 | Problema | Cosa fare |
 |---|---|
 | «usb_claim_interface error -6» o chiavetta occupata | È attivo il driver della TV digitale o un altro programma usa la chiavetta (rtl_tcp, OpenWebRX). Scollega e ricollega la chiavetta, o riavvia. |
-| La stessa trasmissione si sente su più frequenze | Quasi sempre la chiavetta è saturata da un trasmettitore vicino: metti il guadagno su «auto» (o usa Trova il guadagno giusto) e controlla con la Verifica segnale doppio. |
+| La stessa trasmissione si sente su più frequenze | Quasi sempre è intermodulazione o saturazione da un trasmettitore vicino: metti il guadagno su «auto» con «Evita l'intermodulazione» attivo (o usa Trova il guadagno giusto) e controlla con la Verifica segnale doppio. |
 | La chiavetta si stacca da sola | Quasi sempre è l'alimentatore: guarda Impostazioni → Raspberry → Alimentazione e temperatura e usa quello ufficiale da 3 A. |
 | Audio a scatti | Wi-Fi debole tra telefono e Raspberry: avvicinati o usa il cavo di rete. |
 | Nessun audio | Premi 🔇 Audio spento in alto; controlla lo squelch. Su iPhone l'audio di Spectra si sente anche con il silenzioso attivo (da iOS 16.4); su sistemi più vecchi, se resta muto, togli il silenzioso. |

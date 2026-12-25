@@ -207,6 +207,13 @@ function onStatus(s) {
     $('#clipWarn').hidden = false;
     $('#clipTxt').textContent = `⚠ Il Raspberry non tiene il passo: persi blocchi di campioni (${s.async_drops} in tutto). Nei modi digitali la decodifica si interrompe: chiudi le altre funzioni attive o controlla temperatura e alimentazione.`;
     $('#btnClipFix').hidden = true;
+  } else if (s.imd && Date.now() / 1000 - s.imd.ts < 120) {
+    // intermodulazione trovata dalla prova del gradino: è un avviso informativo, Spectra ha già rimediato
+    const fr = (s.imd.freqs || []).slice(0, 3).map(f => f.toFixed(4).replace('.', ',')).join(', ');
+    $('#clipWarn').hidden = false;
+    $('#btnClipFix').hidden = true;
+    $('#clipTxt').textContent = `ⓘ Intermodulazione evitata intorno a ${(s.imd.center / 1e6).toFixed(3).replace('.', ',')} MHz`
+      + (fr ? ` (copie false a ${fr} MHz)` : '') + `: lì il guadagno è sceso da ${s.imd.from} a ${s.imd.to} dB per 15 minuti.`;
   } else $('#clipWarn').hidden = true;
   const d = s.decoder || {};
   const parts = [];

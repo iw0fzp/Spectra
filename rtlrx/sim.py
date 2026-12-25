@@ -60,9 +60,17 @@ def _aprs_audio():
 # multiplex DAB simulati: (frequenza Hz, ampiezza)
 DAB = [(227_360_000, 2.0)]
 
+# Stadio d'ingresso realistico, facoltativo (per le prove dell'intermodulazione): None = come sempre.
+# Esempio: {"ref": 38.6, "scale": 0.15, "k": 1.4, "noise": 0.1} -> livello scalato di "scale", guadagno rispetto a
+# "ref" dB (rumore e segnali lo seguono), poi una non linearità del terz'ordine y = x (1 - k |x|^2) prima del
+# convertitore; "noise" riduce il rumore d'antenna rispetto ai segnali (ripetitori vicini 60-80 dB sopra il fondo).
+FRONTEND = None
+
 
 class SimSDR:
-    valid_gains_db = [0.0, 9.0, 19.7, 29.7, 38.6, 49.6]
+    # passi di guadagno del sintonizzatore R820T (come le chiavette vere)
+    valid_gains_db = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9, 25.4, 28.0,
+                      29.7, 32.8, 33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5, 48.0, 49.6]
 
     def __init__(self, model="rtl_generic"):
         self.model = model
@@ -110,7 +118,7 @@ class SimSDR:
             self._wall = now
         t = self._t + np.arange(n) / fs
         # densità di rumore costante al variare del sample rate, come in una chiavetta reale
-        sigma = 0.7071 * np.sqrt(fs / 2_048_000)
+        sigma = 0.7071 * np.sqrt(fs / 2_048_000) * (FRONTEND.get("noise", 1.0) if FRONTEND else 1.0)
         x = (self._rng.standard_normal(n) + 1j * self._rng.standard_normal(n)) * sigma
         wall = time.time()
         for f, amp, period, duty, tone in CARRIERS:
@@ -164,6 +172,10 @@ class SimSDR:
     def read_bytes(self, nbytes):
         """Come librtlsdr: campioni I/Q interleaved a 8 bit senza segno (cu8)."""
         x = self.read_samples_raw(nbytes // 2) / 3.0
+        if FRONTEND:
+            g = self.gain if isinstance(self.gain, (int, float)) else FRONTEND["ref"]
+            x = x * (FRONTEND.get("scale", 1.0) * 10 ** ((float(g) - FRONTEND["ref"]) / 20.0))
+            x = x * (1.0 - FRONTEND["k"] * (x.real ** 2 + x.imag ** 2))
         iq = np.empty(len(x) * 2, dtype=np.float32)
         iq[0::2], iq[1::2] = x.real, x.imag
         return np.clip(iq * 127.5 + 127.5, 0, 255).astype(np.uint8).tobytes()

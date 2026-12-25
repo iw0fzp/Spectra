@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.31, creato da IW0FZP.
+tablet o telefono). Versione 7.32, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -922,6 +922,15 @@ le sue impostazioni.
   passo, con 34 (passo 17) come tetto di base; in testata compare il passo in uso. Con un guadagno fisso, **Trova il guadagno giusto** prova i
   guadagni dal più alto in giù sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti,
   e propone il più alto senza saturazione; **Applica** lo imposta.
+- **Evita l'intermodulazione** (con il guadagno «auto», attivo di base): un trasmettitore forte vicino può far
+  nascere nello stadio d'ingresso della chiavetta copie false su altre frequenze anche senza portarla a fondo
+  scala, e lo scanner le scambierebbe per segnali. Spectra lo controlla da sola: nelle finestre con segnali
+  forti (alla prima visita, poi ogni due minuti circa, e ogni volta che il guadagno vorrebbe salire) prova un
+  gradino di guadagno 6 dB più basso. Un segnale vero scende di 6 dB, una copia falsa di 12-18: se ne trova,
+  ripete la prova per conferma (così un trasmettitore che si accende o si spegne nel frattempo non la inganna),
+  abbassa il guadagno solo in quella zona e lo tiene lì per 15 minuti, e in quella lettura non cerca segnali.
+  La stessa prova si fa all'avvio dell'ascolto, su circa 1 MHz di banda intorno alla frequenza. Quando succede,
+  sotto la frequenza compare per due minuti un avviso con le frequenze delle copie e il guadagno scelto.
 - **Correzione PPM**: errore di frequenza della chiavetta.
 - **Soglia SNR** dello scanner e **Squelch** dell'ascolto.
 - **Squelch automatico**.
@@ -1041,7 +1050,7 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 | Problema | Cosa fare |
 |---|---|
 | «usb_claim_interface error -6» o chiavetta occupata | È attivo il driver della TV digitale o un altro programma usa la chiavetta (rtl_tcp, OpenWebRX). Scollega e ricollega la chiavetta, o riavvia. |
-| La stessa trasmissione si sente su più frequenze | Quasi sempre la chiavetta è saturata da un trasmettitore vicino: metti il guadagno su «auto» (o usa Trova il guadagno giusto) e controlla con la Verifica segnale doppio. |
+| La stessa trasmissione si sente su più frequenze | Quasi sempre è intermodulazione o saturazione da un trasmettitore vicino: metti il guadagno su «auto» con «Evita l'intermodulazione» attivo (o usa Trova il guadagno giusto) e controlla con la Verifica segnale doppio. |
 | La chiavetta si stacca da sola | Quasi sempre è l'alimentatore: guarda Impostazioni → Raspberry → Alimentazione e temperatura e usa quello ufficiale da 3 A. |
 | Audio a scatti | Wi-Fi debole tra telefono e Raspberry: avvicinati o usa il cavo di rete. |
 | Nessun audio | Premi 🔇 Audio spento in alto; controlla lo squelch. Su iPhone l'audio di Spectra si sente anche con il silenzioso attivo (da iOS 16.4); su sistemi più vecchi, se resta muto, togli il silenzioso. |
@@ -1083,6 +1092,30 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Intermodulazione evitata da sola (v7.32): un trasmettitore forte può far nascere nello stadio d'ingresso copie
+false su altre frequenze anche senza portare il convertitore a fondo scala, e il guadagno automatico, che guardava
+solo saturazione e picchi, non le vedeva. Ora, con il guadagno «auto», Spectra fa la prova del gradino: confronta
+lo spettro al guadagno attuale con uno preso subito dopo a un guadagno 6 dB più basso. Un segnale vero scende
+quanto il gradino (e il rumore che gli si somma lo fa semmai sembrare più alto), un prodotto d'intermodulazione
+del terz'ordine scende il triplo: le righe che scendono più del gradino, o che spariscono nel fondo quando
+dovrebbero restare visibili, sono copie false. Si guarda a due scale, righe strette e larghezza di canale, perché
+i prodotti di segnali FM modulati si allargano. Una riga che cambia più di quanto un ricevitore possa fare indica
+che è cambiata la scena (un trasmettitore che si accende o si spegne) e non dà verdetto; ogni verdetto viene
+confermato con una terza lettura. In scansione la prova si fa nelle sole finestre con segnali forti, alla prima
+visita (prima di cercare segnali), poi ogni due minuti circa e quando il guadagno vorrebbe salire; se le copie
+sono confermate il guadagno di quella finestra scende, resta limitato per 15 minuti e la finestra viene riprovata
+alla visita successiva finché il confronto non è pulito, così lo scanner non cerca mai segnali in una lettura con
+copie. All'avvio dell'ascolto la stessa prova si fa sui campioni grezzi, circa 1 MHz di banda intorno alla
+frequenza, e il guadagno verificato diventa il tetto dell'ascolto. Un avviso sotto la frequenza indica le copie
+trovate e il guadagno scelto. Si disattiva dalle impostazioni. Verificato con un modello realistico dello stadio
+d'ingresso nel simulatore (rumore, guadagno, non linearità del terz'ordine, convertitore a 8 bit): con due
+ripetitori forti le copie, che il guadagno automatico precedente lasciava registrare come segnali, non vengono
+più registrate, i segnali veri (anche uno debole) sono tutti trovati e la scansione non rallenta; con segnali
+forti di ogni tipo ma senza intermodulazione (portante fortissima, trasmettitore intermittente, DMR) nessun falso
+verdetto e nessun calo di guadagno. Il simulatore ha ora i 29 passi di guadagno veri del sintonizzatore R820T e,
+per le prove, un modello facoltativo dello stadio d'ingresso. Idea della prova del gradino ripresa da OnAir SDR
+(scritta da zero per Spectra).
 
 Aggancio del cursore corretto (v7.31): al rilascio l'aggancio cercava il segnale più forte in una finestra larga
 due canali, quindi lasciando il cursore su un segnale debole con un vicino più forte a un canale di distanza il
@@ -2431,7 +2464,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.31"
+__version__ = "7.32"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -2468,6 +2501,7 @@ DEFAULT = {
         "level_calibrated": False,  # True dopo la taratura su un segnale di livello noto
     },
     "scan": {
+        "imd_check": True,       # intermodulazione: prova del gradino di guadagno e guadagno limitato dove serve
         "sample_rate": 2048000,
         "threshold_db": 10.0,    # SNR minimo per considerare un segnale "rilevante"
         "hang_s": 3.0,           # attesa dopo la fine del segnale prima di riprendere
@@ -3265,6 +3299,75 @@ def patch_dc(p, half=2):
     p = p.copy()
     p[k - half:k + half + 1] = np.median(ref)
     return p
+
+
+def imd_compare(p_lo, p_hi, dg, n_lo=96, n_hi=96):
+    """Intermodulazione con il gradino di guadagno: confronta due spettri medi (potenza lineare per bin) presi
+    a pochi istanti di distanza, il primo con il guadagno più basso di dg dB.
+
+    Un segnale vero sale di 1 dB per ogni dB di guadagno; un prodotto d'intermodulazione nato nello stadio
+    d'ingresso sale di 2-3 dB per dB (terz'ordine: 3). Una riga che sale almeno il doppio del gradino e almeno
+    3 dB più di lui, o che emerge dal fondo più in fretta del gradino, è un prodotto del ricevitore.
+    Una riga che cambia più di quanto qualsiasi stadio possa fare (oltre 3 dB per dB e 6 dB di margine) vuol
+    dire che nel frattempo è cambiata la scena (un trasmettitore che si accende o si spegne): niente verdetto.
+    Si guarda a due scale: righe strette (3 bin) e a larghezza di canale (11 bin), perché il prodotto di due
+    segnali FM modulati si allarga su 15-20 kHz e bin per bin può restare sotto la soglia.
+    Restituisce un dizionario: overload, spurs (prodotti trovati), bins, scene (scena cambiata), slope (dB di
+    crescita dei segnali forti per dB di guadagno: sotto 0,6 lo stadio è compresso).
+    """
+    lo = np.asarray(p_lo, np.float64)
+    hi = np.asarray(p_hi, np.float64)
+    n = min(len(lo), len(hi))
+    out = {"overload": False, "spurs": 0, "bins": [], "scene": False, "slope": 1.0, "valid": False}
+    if n < 64 or dg < 2.0:
+        return out
+    lo, hi = lo[:n], hi[:n]
+    use = np.ones(n, bool)
+    edge = max(3, n // 20)                                 # bordi: lì taglia il filtro antiripiegamento
+    use[:edge] = use[n - edge:] = False
+    use[n // 2 - 3:n // 2 + 4] = False                     # il picco della componente continua
+    found = []
+    for width in (3, 11):
+        kw = np.ones(width) / width
+        sl = 10 * np.log10(np.convolve(lo, kw, "same") + 1e-30)
+        sh = 10 * np.log10(np.convolve(hi, kw, "same") + 1e-30)
+        floor_lo = float(np.percentile(sl, 25))
+        floor_hi = float(np.percentile(sh, 25))
+        # dispersione di due medie di rumore: 4,34 dB / sqrt(medie indipendenti) per bin; la media su w bin
+        # vicini (finestra di Hann) vale circa w/2 bin indipendenti
+        sigma = 4.34 * np.sqrt((1.0 / max(n_lo, 1) + 1.0 / max(n_hi, 1)) / max(1.5, width / 2.0))
+        guard = max(0.0, 4.0 * sigma - 3.0)
+        rise = sh - sl
+        clear = (sh >= floor_hi + 10) | (sl >= floor_lo + 10)
+        if np.any(use & clear & (np.abs(rise - dg) > 2.0 * dg + 6.0 + guard)):
+            out.update(scene=True, valid=True)
+            return out
+        strong_hi = use & (sh >= floor_hi + 8)            # con 96 medie 8 dB sopra il fondo sono una riga certa
+        # (quasi) sparite nel fondo al guadagno basso: un segnale vero scende esattamente del gradino, e il rumore
+        # che gli si somma lo fa semmai sembrare più alto, mai più basso. Se dovrebbe stare a sh - dg (almeno 4 dB
+        # sopra il fondo basso) e invece manca di almeno 3 dB, è sceso più del gradino: è un prodotto. Vale anche
+        # quando il fondo non segue il guadagno (a guadagni bassi comanda il rumore di quantizzazione del
+        # convertitore). Un trasmettitore che si spegne tra due letture lo esclude la conferma con una terza lettura
+        expect = sh - dg
+        from_floor = strong_hi & (sl < floor_lo + 3) & (expect >= floor_lo + 4) & (expect - sl >= 3.0 + guard)
+        # presenti anche al guadagno basso (da 3 dB sopra il fondo in su: lì il rumore gonfia il livello basso,
+        # quindi la salita misurata è semmai minore di quella vera e la regola resta prudente)
+        grown = strong_hi & (sl >= floor_lo + 3) & (rise > 2.0 * dg + guard) & (rise - dg > 3.0 + guard)
+        found.extend(np.flatnonzero(from_floor | grown).tolist())
+        if width == 3:
+            # crescita dei segnali forti (presenti anche al guadagno basso): meno di 0,6 dB per dB = compressione
+            sel = use & (sl >= floor_lo + 10)
+            if np.any(sel):
+                out["slope"] = float((10 * np.log10(hi[sel].sum()) - 10 * np.log10(lo[sel].sum())) / dg)
+    groups = []
+    for b in sorted(set(found)):                          # bin vicini di uno stesso prodotto: uno solo
+        if not groups or b > groups[-1][-1] + 6:
+            groups.append([b])
+        else:
+            groups[-1].append(b)
+    out.update(valid=True, spurs=len(groups), bins=[int(round(np.mean(g))) for g in groups])
+    out["overload"] = out["spurs"] >= 1 or out["slope"] < 0.6
+    return out
 __SPECTRA_FINE_FILE__
 
 cat > rtlrx/sim.py <<'__SPECTRA_FINE_FILE__'
@@ -3330,9 +3433,17 @@ def _aprs_audio():
 # multiplex DAB simulati: (frequenza Hz, ampiezza)
 DAB = [(227_360_000, 2.0)]
 
+# Stadio d'ingresso realistico, facoltativo (per le prove dell'intermodulazione): None = come sempre.
+# Esempio: {"ref": 38.6, "scale": 0.15, "k": 1.4, "noise": 0.1} -> livello scalato di "scale", guadagno rispetto a
+# "ref" dB (rumore e segnali lo seguono), poi una non linearità del terz'ordine y = x (1 - k |x|^2) prima del
+# convertitore; "noise" riduce il rumore d'antenna rispetto ai segnali (ripetitori vicini 60-80 dB sopra il fondo).
+FRONTEND = None
+
 
 class SimSDR:
-    valid_gains_db = [0.0, 9.0, 19.7, 29.7, 38.6, 49.6]
+    # passi di guadagno del sintonizzatore R820T (come le chiavette vere)
+    valid_gains_db = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9, 25.4, 28.0,
+                      29.7, 32.8, 33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5, 48.0, 49.6]
 
     def __init__(self, model="rtl_generic"):
         self.model = model
@@ -3380,7 +3491,7 @@ class SimSDR:
             self._wall = now
         t = self._t + np.arange(n) / fs
         # densità di rumore costante al variare del sample rate, come in una chiavetta reale
-        sigma = 0.7071 * np.sqrt(fs / 2_048_000)
+        sigma = 0.7071 * np.sqrt(fs / 2_048_000) * (FRONTEND.get("noise", 1.0) if FRONTEND else 1.0)
         x = (self._rng.standard_normal(n) + 1j * self._rng.standard_normal(n)) * sigma
         wall = time.time()
         for f, amp, period, duty, tone in CARRIERS:
@@ -3434,6 +3545,10 @@ class SimSDR:
     def read_bytes(self, nbytes):
         """Come librtlsdr: campioni I/Q interleaved a 8 bit senza segno (cu8)."""
         x = self.read_samples_raw(nbytes // 2) / 3.0
+        if FRONTEND:
+            g = self.gain if isinstance(self.gain, (int, float)) else FRONTEND["ref"]
+            x = x * (FRONTEND.get("scale", 1.0) * 10 ** ((float(g) - FRONTEND["ref"]) / 20.0))
+            x = x * (1.0 - FRONTEND["k"] * (x.real ** 2 + x.imag ** 2))
         iq = np.empty(len(x) * 2, dtype=np.float32)
         iq[0::2], iq[1::2] = x.real, x.imag
         return np.clip(iq * 127.5 + 127.5, 0, 255).astype(np.uint8).tobytes()
@@ -5940,10 +6055,32 @@ class AutoGain:
         self.imax = max([i for i, x in enumerate(self.g) if x <= gmax + 0.05] or [0])
         self.idx = {}
         self.calm = {}
+        self.cap = {}               # limite temporaneo per sintonia: (indice massimo, scadenza), dopo intermodulazione
+
+    def limit(self, key):
+        c = self.cap.get(key)
+        if c is None:
+            return self.imax
+        if time.monotonic() > c[1]:
+            del self.cap[key]
+            return self.imax
+        return min(c[0], self.imax)
+
+    def set_cap(self, key, idx, secs):
+        """Il guadagno di questa sintonia non supera idx per secs secondi (intermodulazione trovata sopra)."""
+        idx = max(0, min(int(idx), self.imax))
+        self.cap[key] = (idx, time.monotonic() + secs)
+        if self.idx.get(key, self.imax) > idx:
+            self.idx[key] = idx
+        self.calm[key] = 0
 
     def gain(self, key, near=None):
         if key not in self.idx and near is not None and near in self.idx:
             self.idx[key] = self.idx[near]      # parte dal guadagno della finestra che contiene la frequenza
+            if near in self.cap and key not in self.cap:
+                self.cap[key] = self.cap[near]  # e ne eredita il limite
+        if self.idx.get(key, self.imax) > self.limit(key):
+            self.idx[key] = self.limit(key)
         return self.g[self.idx.get(key, self.imax)]
 
     def update(self, key, clip, peak, up_after):
@@ -5954,7 +6091,7 @@ class AutoGain:
         if bad or peak > self.PEAK_HI:
             j = max(0, i - (3 if clip > 1e-2 else 2 if bad else 1))
             self.calm[key] = 0
-        elif peak < self.PEAK_LO and i < self.imax:
+        elif peak < self.PEAK_LO and i < self.limit(key):
             self.calm[key] = self.calm.get(key, 0) + 1
             if self.calm[key] >= up_after:
                 j, self.calm[key] = i + 1, 0
@@ -6060,6 +6197,9 @@ class Engine(threading.Thread):
         self._last_spec = 0.0
         self._last_sweep = 0.0
         self._cur_fs = None
+        self._imd = {}              # prova dell'intermodulazione per finestra: prossima scadenza
+        self._imd_raised = {}       # finestre il cui guadagno è appena salito: indice di prima
+        self.imd_events = []        # intermodulazioni trovate (le ultime)
         self.model_info = None
         self._refresh_model()       # ricevitore scelto e campionamenti
         self.status["receiver"] = self.model_info["label"]
@@ -6296,12 +6436,135 @@ class Engine(threading.Thread):
         bad = False
         if self.agc is not None:
             key = win if win is not None else ("L", self.chain.freq if self.chain is not None else 0)
+            i_old = self.agc.idx.get(key, self.agc.imax)
             g, bad = self.agc.update(key, f, peak, up_after=3 if win is not None else 40)
+            if win is not None and self.agc.idx.get(key, self.agc.imax) > i_old:
+                self._imd_raised[win] = i_old       # alla prossima lettura si verifica il gradino
             if g is not None:
                 self._set_gain(g)
                 if win is None:
                     self.clip_listen = 0.0      # nuova misura con il nuovo guadagno
         return bad
+
+    # --- intermodulazione (prova del gradino di guadagno) ----------------------------------
+    IMD_EVERY = 120.0           # s tra due prove della stessa finestra
+    IMD_STRONG_DB = 30.0        # serve un segnale almeno 30 dB sopra il fondo per produrre copie visibili
+    IMD_STEP_DB = 6.0           # gradino di guadagno della prova
+    IMD_CAP_S = 900.0           # dopo un'intermodulazione il guadagno resta limitato per 15 minuti
+
+    def _imd_on(self):
+        return self.agc is not None and bool(self.cfg.section("scan").get("imd_check", True))
+
+    def _imd_psd(self, gain, nblock, nfft, settle):
+        """Spettro medio a un guadagno dato, sulla sintonia attuale (lettura diretta, campioni grezzi)."""
+        self._set_gain(gain)
+        if self._read(settle) is None:
+            return None
+        x = self._read(nblock)
+        if x is None:
+            return None
+        return dsp.patch_dc(dsp.psd_segments(x, nfft, SCAN_SEGS).mean(axis=0))
+
+    def _imd_lower(self, i):
+        """Indice del guadagno circa IMD_STEP_DB più basso (almeno un passo)."""
+        g = self.agc.g
+        cands = [k for k in range(i) if g[k] <= g[i] - self.IMD_STEP_DB + 0.3]
+        return cands[-1] if cands else max(0, i - 1)
+
+    def _imd_test(self, key, i, i_lo, p_hi, nblock, nfft, settle):
+        """Prova con conferma: spettro al guadagno basso, confronto con quello alto appena letto, poi una terza
+        lettura al guadagno alto e secondo confronto. Le copie devono comparire in entrambi: un trasmettitore che
+        si accende o si spegne tra una lettura e l'altra non le riproduce. Restituisce il verdetto o None."""
+        g = self.agc.g
+        dg = g[i] - g[i_lo]
+        if dg < 2.0:
+            return None
+        p_lo = self._imd_psd(g[i_lo], nblock, nfft, settle)
+        if p_lo is None:
+            return None
+        r1 = dsp.imd_compare(p_lo, p_hi, dg)
+        if not r1["overload"] or r1["scene"]:
+            self._set_gain(g[i])
+            return None
+        p_hi2 = self._imd_psd(g[i], nblock, nfft, settle)
+        if p_hi2 is None:
+            return None
+        r2 = dsp.imd_compare(p_lo, p_hi2, dg)
+        if not r2["overload"] or r2["scene"]:
+            return None
+        same = any(abs(a - b) <= 6 for a in r1["bins"] for b in r2["bins"])
+        compressed = r1["slope"] < 0.6 and r2["slope"] < 0.6
+        if not (same or compressed):
+            return None
+        r2["dg"] = dg
+        return r2
+
+    def _imd_verdict(self, key, center, fs, nfft, i, i_lo, r):
+        g = self.agc.g
+        self.agc.set_cap(key, i_lo, self.IMD_CAP_S)
+        self._set_gain(g[i_lo])
+        freqs = [round((center + (b - nfft // 2) * fs / nfft) / 1e6, 4) for b in r["bins"]]
+        ev = {"ts": time.time(), "center": center, "from": g[i], "to": g[i_lo], "freqs": freqs[:6],
+              "compressed": r["slope"] < 0.6}
+        self.imd_events.append(ev)
+        del self.imd_events[:-20]
+        where = ", ".join(f"{f:.4f}" for f in freqs[:4]) if freqs else "nella banda"
+        log.info("intermodulazione intorno a %.3f MHz (copie a %s): guadagno da %g a %g dB",
+                 center / 1e6, where, g[i], g[i_lo])
+        self.ev.emit({"t": "info", "msg": f"Intermodulazione evitata intorno a {center / 1e6:.3f} MHz "
+                                          f"(copie false a {where} MHz): guadagno da {g[i]:g} a {g[i_lo]:g} dB"})
+
+    def _imd_scan(self, wc, p, floor, now):
+        """Prova del gradino in scansione: quando il guadagno di una finestra è appena salito e, ogni
+        IMD_EVERY secondi, nelle finestre con segnali forti. True se l'intermodulazione è confermata."""
+        if not self._imd_on():
+            return False
+        i = self.agc.idx.get(wc, self.agc.imax)
+        raised = self._imd_raised.pop(wc, None)
+        st = self._imd.get(wc, 0.0)         # finestra mai provata: alla prima visita, prima di cercare segnali
+        if raised is None and now < st:
+            return False
+        # le prove successive sparse nel tempo, così non capitano tutte nello stesso giro
+        nxt = now + self.IMD_EVERY * float(np.random.uniform(0.8, 1.2))
+        if i == 0 or float(p.max()) < floor * 10 ** (self.IMD_STRONG_DB / 10):
+            self._imd[wc] = nxt
+            return False
+        self._imd[wc] = nxt
+        i_lo = raised if raised is not None and raised < i else self._imd_lower(i)
+        r = self._imd_test(wc, i, i_lo, p, self.scan_block, self.scan_nfft, self.scan_settle)
+        if r is None:
+            return False
+        self._imd_verdict(wc, wc, self.scan_fs, self.scan_nfft, i, i_lo, r)
+        # si riprova alla prossima visita, prima di cercare segnali: se le copie restano si scende ancora, e lo
+        # scanner non cerca mai segnali in una lettura dove il confronto non è risultato pulito
+        self._imd[wc] = 0.0
+        return True
+
+    def _imd_listen_start(self, freq, center):
+        """All'avvio dell'ascolto: prova sui campioni grezzi (circa 1 MHz di banda con le RTL-SDR), che
+        comprendono anche i segnali forti fuori dal canale. Se c'è intermodulazione il guadagno scende (fino a
+        tre volte); il guadagno provato diventa il tetto dell'ascolto, così il guadagno automatico non risale
+        oltre quello che è stato verificato."""
+        if not self._imd_on():
+            return
+        key = ("L", freq)
+        nfft = self.listen_fs // 1000
+        nblock, settle = nfft * 96, nfft * 8
+        for _ in range(3):
+            i = self.agc.idx.get(key, self.agc.imax)
+            if i == 0:
+                return
+            p = self._imd_psd(self.agc.g[i], nblock, nfft, settle)
+            if p is None:
+                return
+            if float(p.max()) < dsp.noise_floor(p) * 10 ** (self.IMD_STRONG_DB / 10):
+                return                          # niente di abbastanza forte da produrre copie
+            i_lo = self._imd_lower(i)
+            r = self._imd_test(key, i, i_lo, p, nblock, nfft, settle)
+            if r is None:
+                self.agc.set_cap(key, i, self.IMD_CAP_S)
+                return
+            self._imd_verdict(key, center, self.listen_fs, nfft, i, i_lo, r)
 
     def _clip_now(self):
         if self.state in ("scan", "paused") or (self.state == "memscan" and not self.chain):
@@ -7152,6 +7415,9 @@ class Engine(threading.Thread):
             self._set_gain(self.agc.gain(("L", freq), near=near))
         self.sdr.center_freq = freq + off
         self._async_flush()
+        if self.agc is not None:
+            self._imd_listen_start(freq, freq + off)
+            self._set_gain(self.agc.gain(("L", freq)))
         self._pre = self._new_pre()
         self.chain = ListenChain(freq, mode, bw, off)
         if self._afc_on(self.chain) and self.afc_ppm is not None:
@@ -7569,6 +7835,10 @@ class Engine(threading.Thread):
         segs = dsp.psd_segments(x, self.scan_nfft, SCAN_SEGS)
         p = dsp.patch_dc(segs.mean(axis=0))
         floor = dsp.noise_floor(p)
+        if self._imd_scan(wc, p, floor, now):
+            # intermodulazione confermata: questa lettura contiene copie false. Il guadagno è già stato
+            # abbassato; la finestra si rimisura al prossimo giro
+            return
         peak = [ch.bank.get("mode") in PEAK_MODES for ch in chans]
         snrs = dsp.channels_snr(p, fs, offs, bws, floor, peak=peak)
         # segnali a burst (DMR in diretta, dPMR a pacchetti): la media sui 48 ms li attenua fino a 10 dB.
@@ -8030,7 +8300,9 @@ class Engine(threading.Thread):
         if not force and now - self._last_status < 0.2:
             return
         self._last_status = now
+        recent = [e for e in self.imd_events if time.time() - e["ts"] < 120]
         s = {"t": "status", "state": self.state, "sweeps": self.sweep_count, "receiver": self.model_info["label"],
+             "imd": recent[-1] if recent else None,
              "device": self.sdr is not None, "sim": self.sim,
              "autoscan": bool(self.cfg.section("general").get("autoscan")),
              "waiting": self.want_scan and self.state == "idle"}
@@ -10729,7 +11001,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             clean = {}
             for k, v in body.items():
                 if k in ("autoscan", "enabled", "fm", "dmr_inverted", "learn_modes", "downlink_only", "autostart", "auto",
-                         "auto_squelch", "afc", "bias_tee", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
+                         "auto_squelch", "afc", "bias_tee", "imd_check", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
                     clean[k] = bool(v)
                 elif k == "freqs":
                     fl = [round(float(x), 4) for x in v][:8]
@@ -12218,7 +12490,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.31</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.32</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -12697,6 +12969,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
     <label class="rx-rate">Campionamento in scansione<select name="device.sample_rate"><option value="3000000">3 MS/s (meno carico)</option><option value="6000000">6 MS/s (banda doppia)</option></select></label>
     <label title="auto: Spectra sceglie il guadagno sintonia per sintonia, il più alto che non satura la chiavetta (scende solo vicino ai segnali forti). Un numero: guadagno fisso in dB.">Guadagno (dB o "auto")<input name="device.gain"></label>
     <label title="Con il guadagno automatico: valore massimo. Più in alto crescono i disturbi dalle stazioni forti fuori banda (radio FM, TV).">Guadagno automatico massimo (dB)<input name="device.agc_max_db" type="number" step="0.1" min="0" max="49.6"></label>
+    <label class="check" title="Con il guadagno automatico: Spectra prova ogni tanto un gradino di guadagno più basso dove ci sono segnali forti. Le copie false (intermodulazione) salgono 2-3 volte più in fretta dei segnali veri: se ne trova, abbassa il guadagno solo in quella zona per 15 minuti."><input type="checkbox" name="scan.imd_check"> Evita l'intermodulazione (copie false da segnali forti)</label>
     <div class="wide gainfind">
       <p class="hint">Un segnale molto forte vicino (per esempio un ripetitore a pochi metri) satura la chiavetta, che allora crea copie false su altre frequenze. Con il guadagno su «auto» Spectra lo regola già da solo, sintonia per sintonia. Con un guadagno fisso, <b>Trova il guadagno giusto</b> prova i guadagni dal più alto in giù, sulla frequenza d'ascolto e sulle finestre della scansione con i segnali più forti, e propone il più alto senza saturazione. Dura uno o due minuti.</p>
       <div class="row"><button type="button" id="btnGainFind">Trova il guadagno giusto</button><button type="button" id="btnGainStop">Annulla</button><span id="gainStatus" class="mono muted"></span></div>
@@ -13461,6 +13734,13 @@ function onStatus(s) {
     $('#clipWarn').hidden = false;
     $('#clipTxt').textContent = `⚠ Il Raspberry non tiene il passo: persi blocchi di campioni (${s.async_drops} in tutto). Nei modi digitali la decodifica si interrompe: chiudi le altre funzioni attive o controlla temperatura e alimentazione.`;
     $('#btnClipFix').hidden = true;
+  } else if (s.imd && Date.now() / 1000 - s.imd.ts < 120) {
+    // intermodulazione trovata dalla prova del gradino: è un avviso informativo, Spectra ha già rimediato
+    const fr = (s.imd.freqs || []).slice(0, 3).map(f => f.toFixed(4).replace('.', ',')).join(', ');
+    $('#clipWarn').hidden = false;
+    $('#btnClipFix').hidden = true;
+    $('#clipTxt').textContent = `ⓘ Intermodulazione evitata intorno a ${(s.imd.center / 1e6).toFixed(3).replace('.', ',')} MHz`
+      + (fr ? ` (copie false a ${fr} MHz)` : '') + `: lì il guadagno è sceso da ${s.imd.from} a ${s.imd.to} dB per 15 minuti.`;
   } else $('#clipWarn').hidden = true;
   const d = s.decoder || {};
   const parts = [];

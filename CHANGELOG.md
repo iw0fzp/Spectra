@@ -2,6 +2,30 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Intermodulazione evitata da sola (v7.32): un trasmettitore forte può far nascere nello stadio d'ingresso copie
+false su altre frequenze anche senza portare il convertitore a fondo scala, e il guadagno automatico, che guardava
+solo saturazione e picchi, non le vedeva. Ora, con il guadagno «auto», Spectra fa la prova del gradino: confronta
+lo spettro al guadagno attuale con uno preso subito dopo a un guadagno 6 dB più basso. Un segnale vero scende
+quanto il gradino (e il rumore che gli si somma lo fa semmai sembrare più alto), un prodotto d'intermodulazione
+del terz'ordine scende il triplo: le righe che scendono più del gradino, o che spariscono nel fondo quando
+dovrebbero restare visibili, sono copie false. Si guarda a due scale, righe strette e larghezza di canale, perché
+i prodotti di segnali FM modulati si allargano. Una riga che cambia più di quanto un ricevitore possa fare indica
+che è cambiata la scena (un trasmettitore che si accende o si spegne) e non dà verdetto; ogni verdetto viene
+confermato con una terza lettura. In scansione la prova si fa nelle sole finestre con segnali forti, alla prima
+visita (prima di cercare segnali), poi ogni due minuti circa e quando il guadagno vorrebbe salire; se le copie
+sono confermate il guadagno di quella finestra scende, resta limitato per 15 minuti e la finestra viene riprovata
+alla visita successiva finché il confronto non è pulito, così lo scanner non cerca mai segnali in una lettura con
+copie. All'avvio dell'ascolto la stessa prova si fa sui campioni grezzi, circa 1 MHz di banda intorno alla
+frequenza, e il guadagno verificato diventa il tetto dell'ascolto. Un avviso sotto la frequenza indica le copie
+trovate e il guadagno scelto. Si disattiva dalle impostazioni. Verificato con un modello realistico dello stadio
+d'ingresso nel simulatore (rumore, guadagno, non linearità del terz'ordine, convertitore a 8 bit): con due
+ripetitori forti le copie, che il guadagno automatico precedente lasciava registrare come segnali, non vengono
+più registrate, i segnali veri (anche uno debole) sono tutti trovati e la scansione non rallenta; con segnali
+forti di ogni tipo ma senza intermodulazione (portante fortissima, trasmettitore intermittente, DMR) nessun falso
+verdetto e nessun calo di guadagno. Il simulatore ha ora i 29 passi di guadagno veri del sintonizzatore R820T e,
+per le prove, un modello facoltativo dello stadio d'ingresso. Idea della prova del gradino ripresa da OnAir SDR
+(scritta da zero per Spectra).
+
 Aggancio del cursore corretto (v7.31): al rilascio l'aggancio cercava il segnale più forte in una finestra larga
 due canali, quindi lasciando il cursore su un segnale debole con un vicino più forte a un canale di distanza il
 cursore saltava sul vicino. Ora cerca solo dentro il canale dove lo si lascia, sceglie il segnale più vicino e non
