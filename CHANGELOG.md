@@ -2,6 +2,24 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+DMR e altri modi digitali con la chiavetta fuori frequenza (v7.36). Ricerca larga della portante: l'AFC
+correggeva al massimo un terzo del canale (4,4 kHz), quindi con una chiavetta senza TCXO e il PPM non regolato
+(20 ppm sono 8,7 kHz a 433 MHz) il segnale restava fuori e non si decodificava niente. Ora, finché l'errore della
+chiavetta non è noto, se il canale è vuoto ma entro l'errore credibile di una chiavetta (30 ppm, al massimo
+18 kHz) c'è un segnale visto in due blocchi di fila, Spectra ne misura il centro sullo spettro e si sposta lì,
+con l'AFC che poi lavora attorno al nuovo centro. Salvaguardie: mai dove starebbe il canale accanto (12,5 kHz
+± 2,5), ritorno indietro se il decoder non aggancia entro due secondi (quella posizione non si riprova), e da
+un salto non si impara l'errore della chiavetta per le altre frequenze. Lo stesso vale quando l'AFC normale è
+fermo al suo limite e la portante sta oltre. Ripasso dell'inizio: i modi digitali tengono da parte gli ultimi
+0,64 s di segnale; dopo un salto o una forte correzione dell'AFC il decoder riceve di nuovo l'inizio della
+trasmissione rifatto alla frequenza giusta, dove ci sono l'intestazione con ID e talkgroup e le prime trame
+voce. Misure con la batteria di sensibilità: con 20 ppm di scostamento le trame DMR giuste passano da 0 al 93%
+(come con il segnale centrato), con 5 kHz dal 90 al 94%, con 2 ppm dal 92 al 93%; un DMR sul canale accanto con
+il canale ascoltato vuoto non viene preso (prova nuova, deve restare a zero). Nel simulatore, con il
+programma completo e dsd-fme: segnale 8 kHz fuori, salto dopo mezzo secondo e prima trama voce a 0,5 s
+(senza ricerca larga, nessuna trama); un segnale analogico non decodificabile fuori centro provoca un solo
+salto, annullato dopo due secondi. Si spegne in Impostazioni → Avanzate → Ascolto. Idee riprese da OnAir SDR.
+
 Toni e selettive delle chiamate FM nel registro (v7.35): per ogni chiamata FM, in ascolto e nelle soste dello
 scanner, Spectra riconosce il subtono CTCSS (50 toni standard) o il codice DCS (104 codici, polarità N/I, parola
 Golay a 134,4 bit/s), le cifre DTMF e le chiamate selettive a cinque toni CCIR-1, CCIR-2, ZVEI1, ZVEI2, ZVEI3 ed

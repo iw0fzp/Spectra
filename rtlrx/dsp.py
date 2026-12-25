@@ -350,6 +350,39 @@ def valley_snr(p, fs, off_a, off_b, floor):
     return float(10.0 * np.log10(np.min(p[a:b]) / floor + 1e-20))
 
 
+def carrier_search(p, fs, base_hz, span_hz, bw_hz, floor, min_db=8.0):
+    """Segnali nella PSD centrata p entro ±span_hz da base_hz (posizione nominale del canale).
+    Restituisce [(scostamento in Hz dal nominale, SNR in dB)], dal più vicino al nominale: la potenza
+    mediata su una finestra larga quanto il segnale, poi il baricentro della potenza sopra il fondo."""
+    nfft = len(p)
+    hz = fs / nfft
+    k0 = nfft / 2.0 + base_hz / hz
+    lo = int(max(0, np.floor(k0 - (span_hz + 0.5 * bw_hz) / hz)))
+    hi = int(min(nfft, np.ceil(k0 + (span_hz + 0.5 * bw_hz) / hz) + 1))
+    if hi - lo < 8:
+        return []
+    seg = np.asarray(p[lo:hi], np.float64)
+    w = max(3, int(round(0.6 * bw_hz / hz)))
+    sm = np.convolve(seg, np.ones(w) / w, "same")
+    thr = floor * 10 ** (min_db / 10)
+    half = max(2, int(round(0.4 * bw_hz / hz)))
+    out = []
+    i = 1
+    while i < len(sm) - 1:
+        if sm[i] >= thr and sm[i] >= sm[i - 1] and sm[i] >= sm[i + 1]:
+            a, b = max(0, i - half), min(len(seg), i + half + 1)
+            e = np.clip(seg[a:b] - floor, 0, None)
+            if e.sum() > 0:
+                kc = lo + a + float(np.sum(np.arange(b - a) * e) / e.sum())
+                f = (kc - k0) * hz
+                if abs(f) <= span_hz:
+                    out.append((f, 10 * np.log10(sm[i] / floor)))
+            i += half          # un segnale solo per finestra
+        else:
+            i += 1
+    return sorted(out, key=lambda t: abs(t[0]))
+
+
 def channel_dbfs(p, fs, offset_hz, bw_hz):
     """Potenza del canale in dBFS (0 dBFS = sinusoide a piena scala), dalla PSD di psd().
     Somma i bin nella banda del canale e toglie il guadagno della finestra di Hann (Parseval)."""

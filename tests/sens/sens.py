@@ -15,6 +15,8 @@ Modi:
   fm   FM a banda stretta con un tono di 1 kHz a 1,5 kHz di deviazione: SINAD dell'audio (dB).
   cw   telegrafia a 18 parole al minuto: caratteri decodificati correttamente (%).
   toni CTCSS, DCS, DTMF e selettive (CCIR-1, ZVEI1, EEA) in una chiamata FM: frazione riconosciuta.
+«idle_adj12k5»: il canale ascoltato è vuoto e c'è un DMR sul canale accanto (+12,5 kHz). La ricerca larga della
+portante non deve spostarsi lì: qui il numero giusto è zero e la prova fallisce se sale.
 Condizioni: rumore (CNR, potenza della portante sul rumore in 12,5 kHz), scostamento di frequenza, orologio di
 campionamento sbagliato, evanescenza da mezzo mobile, rumore di fase, canale accanto più forte, segnale forte
 lontano.
@@ -131,7 +133,12 @@ def make(fs, bits, msg48, carrier_amp=None, cnr=30.0, cfo=0.0, sro=0.0, fd=0.0, 
 # --- catena d'ascolto di Spectra --------------------------------------------------------------------
 class _Cfg:
     def section(self, name):
-        return {"afc": True, "afc_max_khz": 7.5}
+        return {"afc": True, "afc_max_khz": 7.5, "afc_wide": True, "afc_wide_khz": 18.0}
+
+
+class _Ev:
+    def emit(self, m):
+        pass
 
 
 def chain_run(iq, fs, mode, bw=12_500, sq_db=8.0, on_demod=None):
@@ -140,6 +147,7 @@ def chain_run(iq, fs, mode, bw=12_500, sq_db=8.0, on_demod=None):
     eng.listen_fs = fs
     eng.cfg = _Cfg()
     eng.afc_ppm = None
+    eng.ev = _Ev()
     pre = eng._new_pre()
     c = engine.ListenChain(FREQ, mode, bw, OFF)
     B = engine.LISTEN_BLOCK * fs // engine.LISTEN_FS
@@ -165,8 +173,7 @@ def chain_run(iq, fs, mode, bw=12_500, sq_db=8.0, on_demod=None):
             if c.ch2 is not None:
                 y = c.ch2.process(y)
             d = c.fm.process(y)
-            if eng._afc_on(c) and snr >= 10.0:
-                eng._afc_update(c, d, y)
+            feeds = eng._digital_step(c, x, p, snr, d, y, t, None)   # AFC, ricerca larga, ripasso
             if mode == "CW":
                 tone = snr >= sq_db
                 if tone:
@@ -177,7 +184,7 @@ def chain_run(iq, fs, mode, bw=12_500, sq_db=8.0, on_demod=None):
             else:
                 if on_demod is not None:
                     on_demod(d)
-                pcm.append(dsp.to_dsd_pcm(d))
+                pcm += [dsp.to_dsd_pcm(dd) for dd in feeds]
                 audio.append(c.hp.process(c.aud.process(d)))
             t += dt
     text = c.morse.since(0) if mode == "CW" else ""
@@ -293,7 +300,8 @@ def scenarios(tier):
         return {"rtl": quick, "airspy": {"dmr": [("cnr8", dict(cnr=8)), ("cnr6", dict(cnr=6))], "fm": [("cnr8", dict(cnr=8))],
                                          "cw": [("cnr-10", dict(cnr=-10))], "toni": [("cnr10", dict(cnr=10))]}}
     full = {m: list(v) for m, v in quick.items()}
-    full["dmr"] += [("cnr4", dict(cnr=4)), ("cfo5khz", dict(cnr=20, cfo=5000)),
+    full["dmr"] += [("cnr4", dict(cnr=4)), ("cfo-15ppm", dict(cnr=20, cfo=-FREQ * 15e-6)),
+                    ("idle_adj12k5", dict(cnr=20, cfo=12_500)), ("cfo5khz", dict(cnr=20, cfo=5000)),
                     ("adj10", dict(cnr=20, adj=[(12_500, 10)])), ("fading100", dict(cnr=20, fd=100)),
                     ("blocker40", dict(cnr=15, blocker=(300_000, 40)))]
     full["fm"] += [("cnr3", dict(cnr=3)), ("cfo20ppm", dict(cnr=15, cfo=ppm20)), ("sro50ppm", dict(cnr=12, sro=50e-6)), ("phasenoise", dict(cnr=15, pn_hz=30)),
@@ -394,7 +402,8 @@ def compare(res, base):
         for metric, v in r.items():
             if metric == "text" or metric not in b or not isinstance(v, (int, float)) or v != v:
                 continue
-            if b[metric] - v > TOL[mode]:
+            worse = v - b[metric] if key.split("/")[2].startswith("idle") else b[metric] - v
+            if worse > TOL[mode]:
                 bad.append(f"{key} {metric}: {v} (riferimento {b[metric]}, tolleranza {TOL[mode]})")
     return bad
 

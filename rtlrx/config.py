@@ -47,7 +47,9 @@ DEFAULT = {
         "auto_margin_db": 5.0,   # quanto sopra il rumore si apre lo squelch automatico
         "audio_gain": 1.0,
         "afc": True,             # ricentra da sola la frequenza nei modi digitali (chiavette senza TCXO)
-        "afc_max_khz": 7.5,      # correzione massima
+        "afc_max_khz": 7.5,      # correzione massima attorno al centro
+        "afc_wide": True,        # modi digitali: cerca la portante anche lontano dal centro (chiavette fuori)
+        "afc_wide_khz": 18.0,    # fin dove si cerca
         "tones": True,           # riconosce CTCSS, DCS, DTMF e selettive nelle chiamate FM
     },
     "decoder": {

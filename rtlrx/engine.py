@@ -1,6 +1,7 @@
 """Motore del ricevitore: un thread possiede la chiavetta e alterna
 ascolto manuale, scansione dei banchi e ascolto in "hold" sui segnali trovati."""
 import bisect
+import collections
 import itertools
 import json
 import logging
@@ -41,6 +42,9 @@ PEAK_MODES = ("AM", "CW")   # la potenza sta nella portante: lo SNR si misura su
 CW_BW = 6_000       # in CW la banda è fissa: la nota si cerca fino a 2,4 kHz dalla frequenza impostata
 CW_NFFT = 4096      # 59 Hz per bin: circa 6 dB di sensibilità in più rispetto ai 234 Hz degli altri modi
 CW_HANG_S = 2.0     # lo squelch resta aperto nelle pause tra i punti, le lettere e le parole
+REPLAY_BLOCKS = 5   # modi digitali: ultimi 0,64 s di segnale tenuti da parte per ripassarli al decoder
+WIDE_MAX_PPM = 30.0     # ricerca larga: errore massimo credibile di una chiavetta senza TCXO
+WIDE_CONFIRM_S = 2.0    # dopo un salto della ricerca larga, tempo concesso al decoder per agganciare
 DIGITAL = {"DMR", "DMRDM", "DSTAR", "YSF", "M17", "NXDN48", "NXDN96", "DPMR"}
 AUTO_WAIT_S = 6.5   # in AUTO: secondi di segnale senza sincronismo digitale prima di segnare "FM o non riconosciuto"
 
@@ -189,16 +193,7 @@ class ListenChain:
         self.lvl = None             # livello del canale in dBFS (S-meter)
         self.tried_legacy = False   # AUTO: già fatta la seconda prova con -fa
         self.tried_ft = False       # AUTO: già fatta la prova con -ft partendo da -fa
-        self.mixer = dsp.Mixer(offset, LISTEN_FS)
-        self.chan = dsp.DecimatingFIR(dsp.lowpass(max(bw * 0.5, 3000), LISTEN_FS, 81), 5, np.complex64)
-        # secondo filtro di canale, stretto e ripido, a 48 kHz (canali fino a 16 kHz, non AM). Il primo, a
-        # 240 kHz con 81 coefficienti, lascia entrare il canale accanto: con un DMR vicino 10 dB più forte i
-        # simboli sbagliati erano il 3,8%, con 20 dB il 19% (dsd-fme perde il sincronismo); con questo 0,1%
-        self.ch2 = None
-        if mode not in PEAK_MODES and bw <= 16_000:
-            self.ch2 = dsp.DecimatingFIR(dsp.lowpass(float(np.clip(bw * 0.42, 2600.0, 7000.0)), 48_000, 127),
-                                         1, np.complex64)
-        self.fm = dsp.FMDemod()
+        self.mixer, self.chan, self.ch2, self.fm = self.front(offset)
         # toni delle chiamate FM (CTCSS, DCS, DTMF, selettive): sul discriminatore, prima del passa-alto
         self.tones = ToneDecoder(CHAN_FS) if mode in ("FM", "AUTO") else None
         self.aud = dsp.DecimatingFIR(dsp.audio_taps(48_000), 3, np.float32)
@@ -216,6 +211,35 @@ class ListenChain:
         self.fm_call = None
         self.afc = 0.0              # correzione AFC in Hz (+ = il segnale arriva più in alto)
         self.afc_n = 0              # blocchi usati per la stima
+        self.afc_center = 0.0       # centro dell'intervallo concesso all'AFC (ppm stimati o ricerca larga)
+        # modi digitali: blocchi recenti per ripassare al decoder l'inizio della trasmissione dopo l'aggancio
+        self.raw = collections.deque(maxlen=REPLAY_BLOCKS) if mode not in ANALOG else None
+        self.reset_wide()
+
+    def reset_wide(self):
+        """Stato della ricerca larga della portante e dell'aggancio (a ogni nuova frequenza)."""
+        self.blk = 0
+        self.onset = None           # inizio della trasmissione: blocco, AFC di partenza, già ripassata
+        self.last_afc_t = None
+        self.wpsd = None
+        self.wide = {"cand": None, "n": 0, "pending": None, "tried": []}
+        self.wide_jumped = False
+        if self.raw is not None:
+            self.raw.clear()
+
+    def front(self, shift):
+        """Primo tratto della catena: traslazione, filtri di canale e discriminatore."""
+        bw, mode = self.bw, self.mode
+        mixer = dsp.Mixer(shift, LISTEN_FS)
+        chan = dsp.DecimatingFIR(dsp.lowpass(max(bw * 0.5, 3000), LISTEN_FS, 81), 5, np.complex64)
+        # secondo filtro di canale, stretto e ripido, a 48 kHz (canali fino a 16 kHz, non AM). Il primo, a
+        # 240 kHz con 81 coefficienti, lascia entrare il canale accanto: con un DMR vicino 10 dB più forte i
+        # simboli sbagliati erano il 3,8%, con 20 dB il 19% (dsd-fme perde il sincronismo); con questo 0,1%
+        ch2 = None
+        if mode not in PEAK_MODES and bw <= 16_000:
+            ch2 = dsp.DecimatingFIR(dsp.lowpass(float(np.clip(bw * 0.42, 2600.0, 7000.0)), 48_000, 127),
+                                    1, np.complex64)
+        return mixer, chan, ch2, dsp.FMDemod()
 
     def set_afc(self, hz):
         self.afc = hz
@@ -1527,10 +1551,7 @@ class Engine(threading.Thread):
             self._set_gain(self.agc.gain(("L", freq)))
         self._pre = self._new_pre()
         self.chain = ListenChain(freq, mode, bw, off)
-        if self._afc_on(self.chain) and self.afc_ppm is not None:
-            # parte già dall'errore stimato sulle frequenze precedenti: aggancio immediato
-            lim = min(float(self.cfg.section("listen").get("afc_max_khz", 7.5)) * 1000, 0.35 * self.chain.bw)
-            self.chain.set_afc(max(-lim, min(lim, self.afc_ppm * freq * 1e-6)))
+        self._afc_start(self.chain, freq)       # parte già dall'errore stimato: aggancio immediato
         if mode not in ANALOG:
             # dsd-fme ripartito da zero a ogni frequenza: niente audio vecchio di un'altra frequenza nei
             # suoi buffer. L'audio dei primi istanti lo conserva il decoder e glielo passa appena collegato
@@ -1687,14 +1708,144 @@ class Engine(threading.Thread):
             err = float(np.sum(w * d) / np.sum(w)) * CHAN_FS / (2.0 * np.pi)
         else:
             err = float(np.mean(d)) * CHAN_FS / (2.0 * np.pi)
-        # mai oltre un terzo del canale: così non si aggancia al canale accanto più forte
-        lim = min(float(self.cfg.section("listen").get("afc_max_khz", 7.5)) * 1000, 0.35 * c.bw)
+        # mai oltre un terzo del canale attorno al centro (0, l'errore già stimato della chiavetta o la
+        # portante trovata dalla ricerca larga): così non si aggancia al canale accanto più forte
+        lim = self._afc_lim(c)
         k = 0.5 if c.afc_n < 8 else 0.15          # aggancio rapido, poi inseguimento dolce
-        c.set_afc(max(-lim, min(lim, c.afc + k * err)))
+        c.set_afc(max(c.afc_center - lim, min(c.afc_center + lim, c.afc + k * err)))
         c.afc_n += 1
-        if c.afc_n >= 16 and abs(err) < 300:
+        if c.afc_n >= 16 and abs(err) < 300 and not c.wide_jumped:
+            # dopo un salto della ricerca larga no: se per caso fosse il canale accanto, l'errore sbagliato
+            # finirebbe su tutte le frequenze
             ppm = c.afc * 1e6 / c.freq
             self.afc_ppm = ppm if self.afc_ppm is None else 0.9 * self.afc_ppm + 0.1 * ppm
+        return err
+
+    def _afc_lim(self, c):
+        return min(float(self.cfg.section("listen").get("afc_max_khz", 7.5)) * 1000, 0.35 * c.bw)
+
+    def _wide_on(self, c):
+        """Ricerca larga solo finché l'errore della chiavetta non è noto: quando lo è, ogni sintonia parte già
+        dal punto giusto e basta l'AFC normale."""
+        lc = self.cfg.section("listen")
+        return (c.raw is not None and c.bw >= 12_500 and self._afc_on(c) and bool(lc.get("afc_wide", True))
+                and self.afc_ppm is None)
+
+    def _wide_span(self, freq):
+        """Fin dove cercare: il limite impostato, ma non oltre l'errore credibile di una chiavetta a quella
+        frequenza (30 ppm: 13 kHz a 433 MHz, 4,5 kHz a 150 MHz, dove basta l'AFC normale)."""
+        return min(float(self.cfg.section("listen").get("afc_wide_khz", 18.0)) * 1000, WIDE_MAX_PPM * 1e-6 * freq)
+
+    def _afc_start(self, c, freq):
+        """AFC alla sintonia: parte dall'errore della chiavetta stimato sulle frequenze precedenti."""
+        c.afc_center = 0.0
+        afc = 0.0
+        if self._afc_on(c) and self.afc_ppm is not None:
+            span = max(self._afc_lim(c), self._wide_span(freq))
+            afc = max(-span, min(span, self.afc_ppm * freq * 1e-6))
+            c.afc_center = afc
+        c.set_afc(afc)
+
+    def _digital_step(self, c, x, p, snr, d, y, now, synced):
+        """Modi digitali, a ogni blocco: AFC, ricerca larga della portante e ripasso dell'inizio della
+        trasmissione. Restituisce l'uscita del discriminatore da dare al decoder (di solito il blocco
+        appena demodulato; dopo un aggancio, l'inizio della trasmissione rifatto alla frequenza giusta).
+        synced: il decoder ha agganciato di recente (None se non c'è un decoder da interrogare)."""
+        if c.raw is None or not self._afc_on(c):
+            return [d]
+        c.raw.append(x)
+        c.blk += 1
+        replay = False
+        if self._wide_on(c) and self._wide_step(c, p, now, synced):
+            replay = True
+        elif snr >= 10.0:
+            if c.last_afc_t is None or now - c.last_afc_t > 0.5:
+                c.onset = {"blk": c.blk, "afc": c.afc, "done": False}     # inizia una trasmissione
+            c.last_afc_t = now
+            err = self._afc_update(c, d, y)
+            o = c.onset
+            # agganciato per la prima volta, dopo una correzione grande: i primi blocchi il decoder li ha
+            # avuti fuori frequenza (e lì c'è l'intestazione con ID e talkgroup)
+            if not o["done"] and abs(err) < 300 and abs(c.afc - o["afc"]) >= 800:
+                o["done"] = replay = True
+        if not replay:
+            return [d]
+        return self._replay(c)
+
+    def _replay(self, c):
+        """Rifà gli ultimi blocchi dall'inizio della trasmissione con la correzione attuale e prende per buona
+        la catena rifatta (i suoi filtri sono già allineati al blocco in corso)."""
+        n = len(c.raw)
+        if c.onset is not None:
+            n = max(1, min(n, c.blk - c.onset["blk"] + 1))
+        mixer, chan, ch2, fm = c.front(c.offset - c.afc)
+        out = []
+        for xb in list(c.raw)[-n:]:
+            yb = chan.process(mixer.process(xb))
+            if ch2 is not None:
+                yb = ch2.process(yb)
+            out.append(fm.process(yb))
+        c.mixer, c.chan, c.ch2, c.fm = mixer, chan, ch2, fm
+        return out
+
+    def _wide_step(self, c, p, now, synced):
+        """Ricerca larga della portante (modi digitali a 12,5 kHz): se il canale è vuoto ma entro ±18 kHz
+        c'è un segnale, la chiavetta è fuori di parecchi ppm. Ci si sposta lì, ma solo se il segnale c'è in
+        due blocchi di fila, non cade dove starebbe il canale accanto (±12,5 kHz) e, potendolo chiedere, se
+        il decoder aggancia entro due secondi; altrimenti si torna indietro e quella posizione si scarta.
+        Da qui non si impara l'errore della chiavetta (lo fa solo l'AFC normale su un segnale centrato)."""
+        w = c.wide
+        c.wpsd = p if c.wpsd is None else 0.5 * c.wpsd + 0.5 * p
+        pend = w["pending"]
+        if pend is not None:
+            if synced:
+                w["pending"] = None
+                f = pend["f"]
+                log.info("portante a %+.1f kHz dal nominale: decodifica agganciata", f / 1e3)
+                self.ev.emit({"t": "info", "msg": f"Portante {f / 1e3:+.1f} kHz fuori centro su {c.freq / 1e6:.5f} MHz: "
+                                                  f"ricentrata (errore della chiavetta circa {f * 1e6 / c.freq:+.0f} ppm; "
+                                                  f"conviene correggere il PPM in Impostazioni)"})
+            elif synced is not None and now - pend["t"] > WIDE_CONFIRM_S:
+                c.afc_center = pend["center"]
+                c.afc_n = pend["n"]
+                c.set_afc(pend["afc"])
+                c.wide_jumped = False
+                w["tried"].append(pend["f"])
+                w["pending"] = None
+                log.info("portante a %+.1f kHz: nessun aggancio, torno indietro", pend["f"] / 1e3)
+            return False
+        if synced:
+            w["cand"] = None
+            return False
+        span = self._wide_span(c.freq)
+        if span <= self._afc_lim(c):
+            return False
+        cands = dsp.carrier_search(c.wpsd, LISTEN_FS, -c.offset, span, c.bw, dsp.noise_floor(c.wpsd), min_db=10.0)
+        if not cands:
+            w["cand"] = None
+            return False
+        f = min(cands, key=lambda t: abs(t[0] - c.afc))[0]
+        lim = self._afc_lim(c)
+        # l'AFC normale è fermo al suo limite e la portante sta oltre: anche questo è un caso da salto
+        pinned = abs(c.afc - c.afc_center) >= lim - 100 and abs(f - c.afc_center) > lim and abs(f - c.afc) > 300
+        if ((abs(f - c.afc) <= 0.3 * c.bw and not pinned) or abs(abs(f) - 12_500) < 2_500
+                or any(abs(f - t) < 0.3 * c.bw for t in w["tried"])):
+            w["cand"] = None
+            return False
+        if w["cand"] is not None and abs(w["cand"] - f) < 1_000:
+            w["n"] += 1
+        else:
+            w["cand"], w["n"] = f, 1
+        if w["n"] < 2:
+            return False
+        w["pending"] = {"t": now, "f": f, "afc": c.afc, "center": c.afc_center, "n": c.afc_n}
+        w["cand"] = None
+        c.afc_center = f
+        c.afc_n = 0
+        c.wide_jumped = True
+        c.set_afc(f)
+        c.onset = {"blk": c.blk - len(c.raw) + 1, "afc": f, "done": False}
+        return True
 
     def _listen_step(self):
         c = self.chain
@@ -1717,10 +1868,10 @@ class Engine(threading.Thread):
         if c.ch2 is not None:
             y = c.ch2.process(y)
         d = c.fm.process(y)
-        if self._afc_on(c) and snr >= 10.0:
-            self._afc_update(c, d, y)
-        if self.decoder.running:
-            self.decoder.feed(dsp.to_dsd_pcm(d))
+        synced = self.decoder.recent_sync(1.0) if self.decoder.running else None
+        for dd in self._digital_step(c, x, p, snr, d, y, now, synced):
+            if self.decoder.running:
+                self.decoder.feed(dsp.to_dsd_pcm(dd))
         if c.mode == "APRS" and self.aprs is not None and self.aprs.running:
             self.aprs.feed(dsp.to_dsd_pcm(d))      # sempre, anche a squelch chiuso: Dire Wolf ha il suo DCD
 
@@ -2414,11 +2565,8 @@ class Engine(threading.Thread):
             self.agc.idx[("L", freq)] = self.agc.idx[("L", c.freq)]
         c.freq = freq
         c.afc_n = 0
-        afc = 0.0
-        if self._afc_on(c) and self.afc_ppm is not None:
-            lim = min(float(self.cfg.section("listen").get("afc_max_khz", 7.5)) * 1000, 0.35 * c.bw)
-            afc = max(-lim, min(lim, self.afc_ppm * freq * 1e-6))
-        c.set_afc(afc)                      # rifà anche lo spostamento del mixer con il nuovo offset
+        c.reset_wide()
+        self._afc_start(c, freq)            # rifà anche lo spostamento del mixer con il nuovo offset
         c.open_time = 0.0
         self._emit_status(force=True)
 

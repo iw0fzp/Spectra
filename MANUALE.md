@@ -468,7 +468,19 @@ temperatura** elenca gli avvisi: tensione insufficiente, temperatura sopra 75 °
 - **Scansione**: attesa a fine segnale, ascolto massimo, durata della pausa dopo Salta, silenzio dopo cui si
   apre una nuova sessione nel registro, sample rate.
 - **Ascolto**: margine dello squelch automatico, guadagno audio FM, **AFC** (ricentra la frequenza nei modi
-  digitali) e sua correzione massima, **Riconosci toni e selettive nelle chiamate FM** (capitolo 7).
+  digitali) e sua correzione massima, **Ricerca larga della portante** (vedi sotto), **Riconosci toni e selettive
+  nelle chiamate FM** (capitolo 7).
+- **Ricerca larga della portante** (modi digitali a 12,5 kHz). L'AFC normale corregge al massimo un terzo del
+  canale; con una chiavetta senza TCXO e il PPM non regolato, a 433 MHz il segnale può arrivare 8-10 kHz più in
+  là e restare fuori. Finché l'errore della chiavetta non è noto, se il canale è vuoto ma vicino c'è un segnale
+  (visto in due blocchi di fila), Spectra si sposta lì. Si cerca fino all'errore credibile di una chiavetta, 30
+  ppm (circa 13 kHz a 433 MHz, al massimo 18 kHz), e mai dove starebbe il canale accanto (12,5 kHz ± 2,5).
+  Se il decoder non aggancia entro due secondi si torna indietro e quella posizione si scarta; se aggancia
+  compare un avviso con l'errore stimato, da correggere con il PPM. Da un salto non si impara l'errore
+  della chiavetta, che resta compito dell'AFC su un segnale già centrato: così un eventuale scambio con un
+  canale vicino non si estende alle altre frequenze. Dopo ogni aggancio (salto o forte correzione dell'AFC)
+  Spectra ripassa al decoder l'inizio della trasmissione, fino a 0,64 s, rifatto alla frequenza giusta: lì
+  c'è l'intestazione con ID e talkgroup, che altrimenti andrebbe persa.
 - **Decoder DMR**: **dsd-fme** oppure **digiham** (il decoder DMR di OpenWebRX). Con digiham si decodificano
   DMR e DMR diretto; AUTO e gli altri modi restano a dsd-fme. digiham riconosce da solo la polarità del segnale.
 - **Decoder dsd-fme**: eseguibile, opzioni per ogni modo, polarità DMR invertita, uscita audio DMR.
@@ -539,7 +551,8 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
   che la chiavetta non vede come saturazione, abbassa il **Guadagno automatico massimo** (per esempio a 30 dB).
 - **Correzione PPM.** Con le RTL-SDR Blog V3/V4 lascia 0. Con una chiavetta senza TCXO, se le stazioni
   compaiono spostate di qualche kHz, prova valori tra -60 e +60 finché il segnale non cade al centro del
-  canale. Nei modi digitali l'AFC corregge da solo i piccoli scostamenti.
+  canale. Nei modi digitali l'AFC corregge da solo i piccoli scostamenti e la ricerca larga anche quelli grandi
+  (capitolo 17), ma un PPM giusto resta la soluzione migliore.
 - **Soglia dello scanner.** 10-12 dB. Se registra troppi disturbi alzala; se perde segnali deboli abbassala di
   poco.
 - **Birdie.** Le portanti spurie fisse della chiavetta vanno escluse con ⛔.

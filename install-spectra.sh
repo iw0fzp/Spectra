@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.35, creato da IW0FZP.
+tablet o telefono). Versione 7.36, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -1002,7 +1002,19 @@ temperatura** elenca gli avvisi: tensione insufficiente, temperatura sopra 75 °
 - **Scansione**: attesa a fine segnale, ascolto massimo, durata della pausa dopo Salta, silenzio dopo cui si
   apre una nuova sessione nel registro, sample rate.
 - **Ascolto**: margine dello squelch automatico, guadagno audio FM, **AFC** (ricentra la frequenza nei modi
-  digitali) e sua correzione massima, **Riconosci toni e selettive nelle chiamate FM** (capitolo 7).
+  digitali) e sua correzione massima, **Ricerca larga della portante** (vedi sotto), **Riconosci toni e selettive
+  nelle chiamate FM** (capitolo 7).
+- **Ricerca larga della portante** (modi digitali a 12,5 kHz). L'AFC normale corregge al massimo un terzo del
+  canale; con una chiavetta senza TCXO e il PPM non regolato, a 433 MHz il segnale può arrivare 8-10 kHz più in
+  là e restare fuori. Finché l'errore della chiavetta non è noto, se il canale è vuoto ma vicino c'è un segnale
+  (visto in due blocchi di fila), Spectra si sposta lì. Si cerca fino all'errore credibile di una chiavetta, 30
+  ppm (circa 13 kHz a 433 MHz, al massimo 18 kHz), e mai dove starebbe il canale accanto (12,5 kHz ± 2,5).
+  Se il decoder non aggancia entro due secondi si torna indietro e quella posizione si scarta; se aggancia
+  compare un avviso con l'errore stimato, da correggere con il PPM. Da un salto non si impara l'errore
+  della chiavetta, che resta compito dell'AFC su un segnale già centrato: così un eventuale scambio con un
+  canale vicino non si estende alle altre frequenze. Dopo ogni aggancio (salto o forte correzione dell'AFC)
+  Spectra ripassa al decoder l'inizio della trasmissione, fino a 0,64 s, rifatto alla frequenza giusta: lì
+  c'è l'intestazione con ID e talkgroup, che altrimenti andrebbe persa.
 - **Decoder DMR**: **dsd-fme** oppure **digiham** (il decoder DMR di OpenWebRX). Con digiham si decodificano
   DMR e DMR diretto; AUTO e gli altri modi restano a dsd-fme. digiham riconosce da solo la polarità del segnale.
 - **Decoder dsd-fme**: eseguibile, opzioni per ogni modo, polarità DMR invertita, uscita audio DMR.
@@ -1073,7 +1085,8 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
   che la chiavetta non vede come saturazione, abbassa il **Guadagno automatico massimo** (per esempio a 30 dB).
 - **Correzione PPM.** Con le RTL-SDR Blog V3/V4 lascia 0. Con una chiavetta senza TCXO, se le stazioni
   compaiono spostate di qualche kHz, prova valori tra -60 e +60 finché il segnale non cade al centro del
-  canale. Nei modi digitali l'AFC corregge da solo i piccoli scostamenti.
+  canale. Nei modi digitali l'AFC corregge da solo i piccoli scostamenti e la ricerca larga anche quelli grandi
+  (capitolo 17), ma un PPM giusto resta la soluzione migliore.
 - **Soglia dello scanner.** 10-12 dB. Se registra troppi disturbi alzala; se perde segnali deboli abbassala di
   poco.
 - **Birdie.** Le portanti spurie fisse della chiavetta vanno escluse con ⛔.
@@ -1131,6 +1144,24 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+DMR e altri modi digitali con la chiavetta fuori frequenza (v7.36). Ricerca larga della portante: l'AFC
+correggeva al massimo un terzo del canale (4,4 kHz), quindi con una chiavetta senza TCXO e il PPM non regolato
+(20 ppm sono 8,7 kHz a 433 MHz) il segnale restava fuori e non si decodificava niente. Ora, finché l'errore della
+chiavetta non è noto, se il canale è vuoto ma entro l'errore credibile di una chiavetta (30 ppm, al massimo
+18 kHz) c'è un segnale visto in due blocchi di fila, Spectra ne misura il centro sullo spettro e si sposta lì,
+con l'AFC che poi lavora attorno al nuovo centro. Salvaguardie: mai dove starebbe il canale accanto (12,5 kHz
+± 2,5), ritorno indietro se il decoder non aggancia entro due secondi (quella posizione non si riprova), e da
+un salto non si impara l'errore della chiavetta per le altre frequenze. Lo stesso vale quando l'AFC normale è
+fermo al suo limite e la portante sta oltre. Ripasso dell'inizio: i modi digitali tengono da parte gli ultimi
+0,64 s di segnale; dopo un salto o una forte correzione dell'AFC il decoder riceve di nuovo l'inizio della
+trasmissione rifatto alla frequenza giusta, dove ci sono l'intestazione con ID e talkgroup e le prime trame
+voce. Misure con la batteria di sensibilità: con 20 ppm di scostamento le trame DMR giuste passano da 0 al 93%
+(come con il segnale centrato), con 5 kHz dal 90 al 94%, con 2 ppm dal 92 al 93%; un DMR sul canale accanto con
+il canale ascoltato vuoto non viene preso (prova nuova, deve restare a zero). Nel simulatore, con il
+programma completo e dsd-fme: segnale 8 kHz fuori, salto dopo mezzo secondo e prima trama voce a 0,5 s
+(senza ricerca larga, nessuna trama); un segnale analogico non decodificabile fuori centro provoca un solo
+salto, annullato dopo due secondi. Si spegne in Impostazioni → Avanzate → Ascolto. Idee riprese da OnAir SDR.
 
 Toni e selettive delle chiamate FM nel registro (v7.35): per ogni chiamata FM, in ascolto e nelle soste dello
 scanner, Spectra riconosce il subtono CTCSS (50 toni standard) o il codice DCS (104 codici, polarità N/I, parola
@@ -2548,7 +2579,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.35"
+__version__ = "7.36"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -2608,7 +2639,9 @@ DEFAULT = {
         "auto_margin_db": 5.0,   # quanto sopra il rumore si apre lo squelch automatico
         "audio_gain": 1.0,
         "afc": True,             # ricentra da sola la frequenza nei modi digitali (chiavette senza TCXO)
-        "afc_max_khz": 7.5,      # correzione massima
+        "afc_max_khz": 7.5,      # correzione massima attorno al centro
+        "afc_wide": True,        # modi digitali: cerca la portante anche lontano dal centro (chiavette fuori)
+        "afc_wide_khz": 18.0,    # fin dove si cerca
         "tones": True,           # riconosce CTCSS, DCS, DTMF e selettive nelle chiamate FM
     },
     "decoder": {
@@ -3339,6 +3372,39 @@ def valley_snr(p, fs, off_a, off_b, floor):
     a = int(np.clip(a, 0, nfft - 1))
     b = int(np.clip(max(b, a + 1), a + 1, nfft))
     return float(10.0 * np.log10(np.min(p[a:b]) / floor + 1e-20))
+
+
+def carrier_search(p, fs, base_hz, span_hz, bw_hz, floor, min_db=8.0):
+    """Segnali nella PSD centrata p entro ±span_hz da base_hz (posizione nominale del canale).
+    Restituisce [(scostamento in Hz dal nominale, SNR in dB)], dal più vicino al nominale: la potenza
+    mediata su una finestra larga quanto il segnale, poi il baricentro della potenza sopra il fondo."""
+    nfft = len(p)
+    hz = fs / nfft
+    k0 = nfft / 2.0 + base_hz / hz
+    lo = int(max(0, np.floor(k0 - (span_hz + 0.5 * bw_hz) / hz)))
+    hi = int(min(nfft, np.ceil(k0 + (span_hz + 0.5 * bw_hz) / hz) + 1))
+    if hi - lo < 8:
+        return []
+    seg = np.asarray(p[lo:hi], np.float64)
+    w = max(3, int(round(0.6 * bw_hz / hz)))
+    sm = np.convolve(seg, np.ones(w) / w, "same")
+    thr = floor * 10 ** (min_db / 10)
+    half = max(2, int(round(0.4 * bw_hz / hz)))
+    out = []
+    i = 1
+    while i < len(sm) - 1:
+        if sm[i] >= thr and sm[i] >= sm[i - 1] and sm[i] >= sm[i + 1]:
+            a, b = max(0, i - half), min(len(seg), i + half + 1)
+            e = np.clip(seg[a:b] - floor, 0, None)
+            if e.sum() > 0:
+                kc = lo + a + float(np.sum(np.arange(b - a) * e) / e.sum())
+                f = (kc - k0) * hz
+                if abs(f) <= span_hz:
+                    out.append((f, 10 * np.log10(sm[i] / floor)))
+            i += half          # un segnale solo per finestra
+        else:
+            i += 1
+    return sorted(out, key=lambda t: abs(t[0]))
 
 
 def channel_dbfs(p, fs, offset_hz, bw_hz):
@@ -6031,6 +6097,7 @@ cat > rtlrx/engine.py <<'__SPECTRA_FINE_FILE__'
 """Motore del ricevitore: un thread possiede la chiavetta e alterna
 ascolto manuale, scansione dei banchi e ascolto in "hold" sui segnali trovati."""
 import bisect
+import collections
 import itertools
 import json
 import logging
@@ -6071,6 +6138,9 @@ PEAK_MODES = ("AM", "CW")   # la potenza sta nella portante: lo SNR si misura su
 CW_BW = 6_000       # in CW la banda è fissa: la nota si cerca fino a 2,4 kHz dalla frequenza impostata
 CW_NFFT = 4096      # 59 Hz per bin: circa 6 dB di sensibilità in più rispetto ai 234 Hz degli altri modi
 CW_HANG_S = 2.0     # lo squelch resta aperto nelle pause tra i punti, le lettere e le parole
+REPLAY_BLOCKS = 5   # modi digitali: ultimi 0,64 s di segnale tenuti da parte per ripassarli al decoder
+WIDE_MAX_PPM = 30.0     # ricerca larga: errore massimo credibile di una chiavetta senza TCXO
+WIDE_CONFIRM_S = 2.0    # dopo un salto della ricerca larga, tempo concesso al decoder per agganciare
 DIGITAL = {"DMR", "DMRDM", "DSTAR", "YSF", "M17", "NXDN48", "NXDN96", "DPMR"}
 AUTO_WAIT_S = 6.5   # in AUTO: secondi di segnale senza sincronismo digitale prima di segnare "FM o non riconosciuto"
 
@@ -6219,16 +6289,7 @@ class ListenChain:
         self.lvl = None             # livello del canale in dBFS (S-meter)
         self.tried_legacy = False   # AUTO: già fatta la seconda prova con -fa
         self.tried_ft = False       # AUTO: già fatta la prova con -ft partendo da -fa
-        self.mixer = dsp.Mixer(offset, LISTEN_FS)
-        self.chan = dsp.DecimatingFIR(dsp.lowpass(max(bw * 0.5, 3000), LISTEN_FS, 81), 5, np.complex64)
-        # secondo filtro di canale, stretto e ripido, a 48 kHz (canali fino a 16 kHz, non AM). Il primo, a
-        # 240 kHz con 81 coefficienti, lascia entrare il canale accanto: con un DMR vicino 10 dB più forte i
-        # simboli sbagliati erano il 3,8%, con 20 dB il 19% (dsd-fme perde il sincronismo); con questo 0,1%
-        self.ch2 = None
-        if mode not in PEAK_MODES and bw <= 16_000:
-            self.ch2 = dsp.DecimatingFIR(dsp.lowpass(float(np.clip(bw * 0.42, 2600.0, 7000.0)), 48_000, 127),
-                                         1, np.complex64)
-        self.fm = dsp.FMDemod()
+        self.mixer, self.chan, self.ch2, self.fm = self.front(offset)
         # toni delle chiamate FM (CTCSS, DCS, DTMF, selettive): sul discriminatore, prima del passa-alto
         self.tones = ToneDecoder(CHAN_FS) if mode in ("FM", "AUTO") else None
         self.aud = dsp.DecimatingFIR(dsp.audio_taps(48_000), 3, np.float32)
@@ -6246,6 +6307,35 @@ class ListenChain:
         self.fm_call = None
         self.afc = 0.0              # correzione AFC in Hz (+ = il segnale arriva più in alto)
         self.afc_n = 0              # blocchi usati per la stima
+        self.afc_center = 0.0       # centro dell'intervallo concesso all'AFC (ppm stimati o ricerca larga)
+        # modi digitali: blocchi recenti per ripassare al decoder l'inizio della trasmissione dopo l'aggancio
+        self.raw = collections.deque(maxlen=REPLAY_BLOCKS) if mode not in ANALOG else None
+        self.reset_wide()
+
+    def reset_wide(self):
+        """Stato della ricerca larga della portante e dell'aggancio (a ogni nuova frequenza)."""
+        self.blk = 0
+        self.onset = None           # inizio della trasmissione: blocco, AFC di partenza, già ripassata
+        self.last_afc_t = None
+        self.wpsd = None
+        self.wide = {"cand": None, "n": 0, "pending": None, "tried": []}
+        self.wide_jumped = False
+        if self.raw is not None:
+            self.raw.clear()
+
+    def front(self, shift):
+        """Primo tratto della catena: traslazione, filtri di canale e discriminatore."""
+        bw, mode = self.bw, self.mode
+        mixer = dsp.Mixer(shift, LISTEN_FS)
+        chan = dsp.DecimatingFIR(dsp.lowpass(max(bw * 0.5, 3000), LISTEN_FS, 81), 5, np.complex64)
+        # secondo filtro di canale, stretto e ripido, a 48 kHz (canali fino a 16 kHz, non AM). Il primo, a
+        # 240 kHz con 81 coefficienti, lascia entrare il canale accanto: con un DMR vicino 10 dB più forte i
+        # simboli sbagliati erano il 3,8%, con 20 dB il 19% (dsd-fme perde il sincronismo); con questo 0,1%
+        ch2 = None
+        if mode not in PEAK_MODES and bw <= 16_000:
+            ch2 = dsp.DecimatingFIR(dsp.lowpass(float(np.clip(bw * 0.42, 2600.0, 7000.0)), 48_000, 127),
+                                    1, np.complex64)
+        return mixer, chan, ch2, dsp.FMDemod()
 
     def set_afc(self, hz):
         self.afc = hz
@@ -7557,10 +7647,7 @@ class Engine(threading.Thread):
             self._set_gain(self.agc.gain(("L", freq)))
         self._pre = self._new_pre()
         self.chain = ListenChain(freq, mode, bw, off)
-        if self._afc_on(self.chain) and self.afc_ppm is not None:
-            # parte già dall'errore stimato sulle frequenze precedenti: aggancio immediato
-            lim = min(float(self.cfg.section("listen").get("afc_max_khz", 7.5)) * 1000, 0.35 * self.chain.bw)
-            self.chain.set_afc(max(-lim, min(lim, self.afc_ppm * freq * 1e-6)))
+        self._afc_start(self.chain, freq)       # parte già dall'errore stimato: aggancio immediato
         if mode not in ANALOG:
             # dsd-fme ripartito da zero a ogni frequenza: niente audio vecchio di un'altra frequenza nei
             # suoi buffer. L'audio dei primi istanti lo conserva il decoder e glielo passa appena collegato
@@ -7717,14 +7804,144 @@ class Engine(threading.Thread):
             err = float(np.sum(w * d) / np.sum(w)) * CHAN_FS / (2.0 * np.pi)
         else:
             err = float(np.mean(d)) * CHAN_FS / (2.0 * np.pi)
-        # mai oltre un terzo del canale: così non si aggancia al canale accanto più forte
-        lim = min(float(self.cfg.section("listen").get("afc_max_khz", 7.5)) * 1000, 0.35 * c.bw)
+        # mai oltre un terzo del canale attorno al centro (0, l'errore già stimato della chiavetta o la
+        # portante trovata dalla ricerca larga): così non si aggancia al canale accanto più forte
+        lim = self._afc_lim(c)
         k = 0.5 if c.afc_n < 8 else 0.15          # aggancio rapido, poi inseguimento dolce
-        c.set_afc(max(-lim, min(lim, c.afc + k * err)))
+        c.set_afc(max(c.afc_center - lim, min(c.afc_center + lim, c.afc + k * err)))
         c.afc_n += 1
-        if c.afc_n >= 16 and abs(err) < 300:
+        if c.afc_n >= 16 and abs(err) < 300 and not c.wide_jumped:
+            # dopo un salto della ricerca larga no: se per caso fosse il canale accanto, l'errore sbagliato
+            # finirebbe su tutte le frequenze
             ppm = c.afc * 1e6 / c.freq
             self.afc_ppm = ppm if self.afc_ppm is None else 0.9 * self.afc_ppm + 0.1 * ppm
+        return err
+
+    def _afc_lim(self, c):
+        return min(float(self.cfg.section("listen").get("afc_max_khz", 7.5)) * 1000, 0.35 * c.bw)
+
+    def _wide_on(self, c):
+        """Ricerca larga solo finché l'errore della chiavetta non è noto: quando lo è, ogni sintonia parte già
+        dal punto giusto e basta l'AFC normale."""
+        lc = self.cfg.section("listen")
+        return (c.raw is not None and c.bw >= 12_500 and self._afc_on(c) and bool(lc.get("afc_wide", True))
+                and self.afc_ppm is None)
+
+    def _wide_span(self, freq):
+        """Fin dove cercare: il limite impostato, ma non oltre l'errore credibile di una chiavetta a quella
+        frequenza (30 ppm: 13 kHz a 433 MHz, 4,5 kHz a 150 MHz, dove basta l'AFC normale)."""
+        return min(float(self.cfg.section("listen").get("afc_wide_khz", 18.0)) * 1000, WIDE_MAX_PPM * 1e-6 * freq)
+
+    def _afc_start(self, c, freq):
+        """AFC alla sintonia: parte dall'errore della chiavetta stimato sulle frequenze precedenti."""
+        c.afc_center = 0.0
+        afc = 0.0
+        if self._afc_on(c) and self.afc_ppm is not None:
+            span = max(self._afc_lim(c), self._wide_span(freq))
+            afc = max(-span, min(span, self.afc_ppm * freq * 1e-6))
+            c.afc_center = afc
+        c.set_afc(afc)
+
+    def _digital_step(self, c, x, p, snr, d, y, now, synced):
+        """Modi digitali, a ogni blocco: AFC, ricerca larga della portante e ripasso dell'inizio della
+        trasmissione. Restituisce l'uscita del discriminatore da dare al decoder (di solito il blocco
+        appena demodulato; dopo un aggancio, l'inizio della trasmissione rifatto alla frequenza giusta).
+        synced: il decoder ha agganciato di recente (None se non c'è un decoder da interrogare)."""
+        if c.raw is None or not self._afc_on(c):
+            return [d]
+        c.raw.append(x)
+        c.blk += 1
+        replay = False
+        if self._wide_on(c) and self._wide_step(c, p, now, synced):
+            replay = True
+        elif snr >= 10.0:
+            if c.last_afc_t is None or now - c.last_afc_t > 0.5:
+                c.onset = {"blk": c.blk, "afc": c.afc, "done": False}     # inizia una trasmissione
+            c.last_afc_t = now
+            err = self._afc_update(c, d, y)
+            o = c.onset
+            # agganciato per la prima volta, dopo una correzione grande: i primi blocchi il decoder li ha
+            # avuti fuori frequenza (e lì c'è l'intestazione con ID e talkgroup)
+            if not o["done"] and abs(err) < 300 and abs(c.afc - o["afc"]) >= 800:
+                o["done"] = replay = True
+        if not replay:
+            return [d]
+        return self._replay(c)
+
+    def _replay(self, c):
+        """Rifà gli ultimi blocchi dall'inizio della trasmissione con la correzione attuale e prende per buona
+        la catena rifatta (i suoi filtri sono già allineati al blocco in corso)."""
+        n = len(c.raw)
+        if c.onset is not None:
+            n = max(1, min(n, c.blk - c.onset["blk"] + 1))
+        mixer, chan, ch2, fm = c.front(c.offset - c.afc)
+        out = []
+        for xb in list(c.raw)[-n:]:
+            yb = chan.process(mixer.process(xb))
+            if ch2 is not None:
+                yb = ch2.process(yb)
+            out.append(fm.process(yb))
+        c.mixer, c.chan, c.ch2, c.fm = mixer, chan, ch2, fm
+        return out
+
+    def _wide_step(self, c, p, now, synced):
+        """Ricerca larga della portante (modi digitali a 12,5 kHz): se il canale è vuoto ma entro ±18 kHz
+        c'è un segnale, la chiavetta è fuori di parecchi ppm. Ci si sposta lì, ma solo se il segnale c'è in
+        due blocchi di fila, non cade dove starebbe il canale accanto (±12,5 kHz) e, potendolo chiedere, se
+        il decoder aggancia entro due secondi; altrimenti si torna indietro e quella posizione si scarta.
+        Da qui non si impara l'errore della chiavetta (lo fa solo l'AFC normale su un segnale centrato)."""
+        w = c.wide
+        c.wpsd = p if c.wpsd is None else 0.5 * c.wpsd + 0.5 * p
+        pend = w["pending"]
+        if pend is not None:
+            if synced:
+                w["pending"] = None
+                f = pend["f"]
+                log.info("portante a %+.1f kHz dal nominale: decodifica agganciata", f / 1e3)
+                self.ev.emit({"t": "info", "msg": f"Portante {f / 1e3:+.1f} kHz fuori centro su {c.freq / 1e6:.5f} MHz: "
+                                                  f"ricentrata (errore della chiavetta circa {f * 1e6 / c.freq:+.0f} ppm; "
+                                                  f"conviene correggere il PPM in Impostazioni)"})
+            elif synced is not None and now - pend["t"] > WIDE_CONFIRM_S:
+                c.afc_center = pend["center"]
+                c.afc_n = pend["n"]
+                c.set_afc(pend["afc"])
+                c.wide_jumped = False
+                w["tried"].append(pend["f"])
+                w["pending"] = None
+                log.info("portante a %+.1f kHz: nessun aggancio, torno indietro", pend["f"] / 1e3)
+            return False
+        if synced:
+            w["cand"] = None
+            return False
+        span = self._wide_span(c.freq)
+        if span <= self._afc_lim(c):
+            return False
+        cands = dsp.carrier_search(c.wpsd, LISTEN_FS, -c.offset, span, c.bw, dsp.noise_floor(c.wpsd), min_db=10.0)
+        if not cands:
+            w["cand"] = None
+            return False
+        f = min(cands, key=lambda t: abs(t[0] - c.afc))[0]
+        lim = self._afc_lim(c)
+        # l'AFC normale è fermo al suo limite e la portante sta oltre: anche questo è un caso da salto
+        pinned = abs(c.afc - c.afc_center) >= lim - 100 and abs(f - c.afc_center) > lim and abs(f - c.afc) > 300
+        if ((abs(f - c.afc) <= 0.3 * c.bw and not pinned) or abs(abs(f) - 12_500) < 2_500
+                or any(abs(f - t) < 0.3 * c.bw for t in w["tried"])):
+            w["cand"] = None
+            return False
+        if w["cand"] is not None and abs(w["cand"] - f) < 1_000:
+            w["n"] += 1
+        else:
+            w["cand"], w["n"] = f, 1
+        if w["n"] < 2:
+            return False
+        w["pending"] = {"t": now, "f": f, "afc": c.afc, "center": c.afc_center, "n": c.afc_n}
+        w["cand"] = None
+        c.afc_center = f
+        c.afc_n = 0
+        c.wide_jumped = True
+        c.set_afc(f)
+        c.onset = {"blk": c.blk - len(c.raw) + 1, "afc": f, "done": False}
+        return True
 
     def _listen_step(self):
         c = self.chain
@@ -7747,10 +7964,10 @@ class Engine(threading.Thread):
         if c.ch2 is not None:
             y = c.ch2.process(y)
         d = c.fm.process(y)
-        if self._afc_on(c) and snr >= 10.0:
-            self._afc_update(c, d, y)
-        if self.decoder.running:
-            self.decoder.feed(dsp.to_dsd_pcm(d))
+        synced = self.decoder.recent_sync(1.0) if self.decoder.running else None
+        for dd in self._digital_step(c, x, p, snr, d, y, now, synced):
+            if self.decoder.running:
+                self.decoder.feed(dsp.to_dsd_pcm(dd))
         if c.mode == "APRS" and self.aprs is not None and self.aprs.running:
             self.aprs.feed(dsp.to_dsd_pcm(d))      # sempre, anche a squelch chiuso: Dire Wolf ha il suo DCD
 
@@ -8444,11 +8661,8 @@ class Engine(threading.Thread):
             self.agc.idx[("L", freq)] = self.agc.idx[("L", c.freq)]
         c.freq = freq
         c.afc_n = 0
-        afc = 0.0
-        if self._afc_on(c) and self.afc_ppm is not None:
-            lim = min(float(self.cfg.section("listen").get("afc_max_khz", 7.5)) * 1000, 0.35 * c.bw)
-            afc = max(-lim, min(lim, self.afc_ppm * freq * 1e-6))
-        c.set_afc(afc)                      # rifà anche lo spostamento del mixer con il nuovo offset
+        c.reset_wide()
+        self._afc_start(c, freq)            # rifà anche lo spostamento del mixer con il nuovo offset
         c.open_time = 0.0
         self._emit_status(force=True)
 
@@ -11776,7 +11990,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             clean = {}
             for k, v in body.items():
                 if k in ("autoscan", "enabled", "fm", "dmr_inverted", "learn_modes", "downlink_only", "autostart", "auto",
-                         "auto_squelch", "afc", "tones", "bias_tee", "imd_check", "learn_threshold", "auto_spurs", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
+                         "auto_squelch", "afc", "afc_wide", "tones", "bias_tee", "imd_check", "learn_threshold", "auto_spurs", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
                     clean[k] = bool(v)
                 elif k == "freqs":
                     fl = [round(float(x), 4) for x in v][:8]
@@ -13293,7 +13507,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.35</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.36</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -13931,6 +14145,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
     <label>Guadagno audio FM<input name="listen.audio_gain" type="number" step="0.1"></label>
     <label class="check" title="Nei modi digitali misura di quanto il segnale è fuori centro e lo ricentra da solo: utile con le chiavette senza TCXO"><input type="checkbox" name="listen.afc"> AFC: ricentra la frequenza nei modi digitali</label>
     <label>Correzione AFC massima (kHz)<input name="listen.afc_max_khz" type="number" step="0.5" min="1" max="12"></label>
+    <label class="check" title="Finché l'errore della chiavetta non è noto, se il canale è vuoto ma poco più in là c'è un segnale digitale (fino a 30 ppm, al massimo 18 kHz) ci si sposta lì; si torna indietro se il decoder non aggancia"><input type="checkbox" name="listen.afc_wide"> Ricerca larga della portante nei modi digitali</label>
     <label class="check" title="Nelle chiamate FM riconosce il subtono CTCSS o il codice DCS, le cifre DTMF e le chiamate selettive a cinque toni (CCIR, ZVEI, EEA) e le scrive nel registro"><input type="checkbox" name="listen.tones"> Riconosci toni e selettive nelle chiamate FM</label>
     <h3 class="wide">Decoder DMR</h3>
     <label title="dsd-fme decodifica tutti i modi digitali. digiham è il decoder DMR di OpenWebRX: se scelto, si usa per DMR e DMR diretto; gli altri modi e l'AUTO restano a dsd-fme">Decoder per il DMR<select name="decoder.engine"><option value="dsd-fme">dsd-fme</option><option value="digiham">digiham (OpenWebRX)</option></select></label>
@@ -16618,6 +16833,8 @@ Modi:
   fm   FM a banda stretta con un tono di 1 kHz a 1,5 kHz di deviazione: SINAD dell'audio (dB).
   cw   telegrafia a 18 parole al minuto: caratteri decodificati correttamente (%).
   toni CTCSS, DCS, DTMF e selettive (CCIR-1, ZVEI1, EEA) in una chiamata FM: frazione riconosciuta.
+«idle_adj12k5»: il canale ascoltato è vuoto e c'è un DMR sul canale accanto (+12,5 kHz). La ricerca larga della
+portante non deve spostarsi lì: qui il numero giusto è zero e la prova fallisce se sale.
 Condizioni: rumore (CNR, potenza della portante sul rumore in 12,5 kHz), scostamento di frequenza, orologio di
 campionamento sbagliato, evanescenza da mezzo mobile, rumore di fase, canale accanto più forte, segnale forte
 lontano.
@@ -16734,7 +16951,12 @@ def make(fs, bits, msg48, carrier_amp=None, cnr=30.0, cfo=0.0, sro=0.0, fd=0.0, 
 # --- catena d'ascolto di Spectra --------------------------------------------------------------------
 class _Cfg:
     def section(self, name):
-        return {"afc": True, "afc_max_khz": 7.5}
+        return {"afc": True, "afc_max_khz": 7.5, "afc_wide": True, "afc_wide_khz": 18.0}
+
+
+class _Ev:
+    def emit(self, m):
+        pass
 
 
 def chain_run(iq, fs, mode, bw=12_500, sq_db=8.0, on_demod=None):
@@ -16743,6 +16965,7 @@ def chain_run(iq, fs, mode, bw=12_500, sq_db=8.0, on_demod=None):
     eng.listen_fs = fs
     eng.cfg = _Cfg()
     eng.afc_ppm = None
+    eng.ev = _Ev()
     pre = eng._new_pre()
     c = engine.ListenChain(FREQ, mode, bw, OFF)
     B = engine.LISTEN_BLOCK * fs // engine.LISTEN_FS
@@ -16768,8 +16991,7 @@ def chain_run(iq, fs, mode, bw=12_500, sq_db=8.0, on_demod=None):
             if c.ch2 is not None:
                 y = c.ch2.process(y)
             d = c.fm.process(y)
-            if eng._afc_on(c) and snr >= 10.0:
-                eng._afc_update(c, d, y)
+            feeds = eng._digital_step(c, x, p, snr, d, y, t, None)   # AFC, ricerca larga, ripasso
             if mode == "CW":
                 tone = snr >= sq_db
                 if tone:
@@ -16780,7 +17002,7 @@ def chain_run(iq, fs, mode, bw=12_500, sq_db=8.0, on_demod=None):
             else:
                 if on_demod is not None:
                     on_demod(d)
-                pcm.append(dsp.to_dsd_pcm(d))
+                pcm += [dsp.to_dsd_pcm(dd) for dd in feeds]
                 audio.append(c.hp.process(c.aud.process(d)))
             t += dt
     text = c.morse.since(0) if mode == "CW" else ""
@@ -16896,7 +17118,8 @@ def scenarios(tier):
         return {"rtl": quick, "airspy": {"dmr": [("cnr8", dict(cnr=8)), ("cnr6", dict(cnr=6))], "fm": [("cnr8", dict(cnr=8))],
                                          "cw": [("cnr-10", dict(cnr=-10))], "toni": [("cnr10", dict(cnr=10))]}}
     full = {m: list(v) for m, v in quick.items()}
-    full["dmr"] += [("cnr4", dict(cnr=4)), ("cfo5khz", dict(cnr=20, cfo=5000)),
+    full["dmr"] += [("cnr4", dict(cnr=4)), ("cfo-15ppm", dict(cnr=20, cfo=-FREQ * 15e-6)),
+                    ("idle_adj12k5", dict(cnr=20, cfo=12_500)), ("cfo5khz", dict(cnr=20, cfo=5000)),
                     ("adj10", dict(cnr=20, adj=[(12_500, 10)])), ("fading100", dict(cnr=20, fd=100)),
                     ("blocker40", dict(cnr=15, blocker=(300_000, 40)))]
     full["fm"] += [("cnr3", dict(cnr=3)), ("cfo20ppm", dict(cnr=15, cfo=ppm20)), ("sro50ppm", dict(cnr=12, sro=50e-6)), ("phasenoise", dict(cnr=15, pn_hz=30)),
@@ -16997,7 +17220,8 @@ def compare(res, base):
         for metric, v in r.items():
             if metric == "text" or metric not in b or not isinstance(v, (int, float)) or v != v:
                 continue
-            if b[metric] - v > TOL[mode]:
+            worse = v - b[metric] if key.split("/")[2].startswith("idle") else b[metric] - v
+            if worse > TOL[mode]:
                 bad.append(f"{key} {metric}: {v} (riferimento {b[metric]}, tolleranza {TOL[mode]})")
     return bad
 
@@ -17116,17 +17340,21 @@ cat > tests/sens/baseline.json <<'__SPECTRA_FINE_FILE__'
    "digiham": 0.992,
    "dsd-fme": 0.932
   },
+  "airspy/dmr/cfo-15ppm": {
+   "digiham": 0.992,
+   "dsd-fme": 0.945
+  },
   "airspy/dmr/cfo20ppm": {
-   "digiham": 0.0,
-   "dsd-fme": 0.0
+   "digiham": 0.992,
+   "dsd-fme": 0.945
   },
   "airspy/dmr/cfo2ppm": {
-   "digiham": 0.992,
-   "dsd-fme": 0.93
+   "digiham": 1.028,
+   "dsd-fme": 0.945
   },
   "airspy/dmr/cfo5khz": {
-   "digiham": 0.977,
-   "dsd-fme": 0.898
+   "digiham": 1.026,
+   "dsd-fme": 0.966
   },
   "airspy/dmr/cnr10": {
    "digiham": 0.992,
@@ -17159,6 +17387,10 @@ cat > tests/sens/baseline.json <<'__SPECTRA_FINE_FILE__'
   "airspy/dmr/fading100": {
    "digiham": 0.979,
    "dsd-fme": 0.792
+  },
+  "airspy/dmr/idle_adj12k5": {
+   "digiham": 0.0,
+   "dsd-fme": 0.0
   },
   "airspy/dmr/phasenoise": {
    "digiham": 0.977,
@@ -17271,17 +17503,21 @@ cat > tests/sens/baseline.json <<'__SPECTRA_FINE_FILE__'
    "digiham": 0.992,
    "dsd-fme": 0.938
   },
+  "rtl/dmr/cfo-15ppm": {
+   "digiham": 0.992,
+   "dsd-fme": 0.93
+  },
   "rtl/dmr/cfo20ppm": {
-   "digiham": 0.0,
-   "dsd-fme": 0.0
+   "digiham": 0.992,
+   "dsd-fme": 0.93
   },
   "rtl/dmr/cfo2ppm": {
-   "digiham": 0.992,
-   "dsd-fme": 0.924
+   "digiham": 1.028,
+   "dsd-fme": 0.93
   },
   "rtl/dmr/cfo5khz": {
-   "digiham": 0.992,
-   "dsd-fme": 0.896
+   "digiham": 1.038,
+   "dsd-fme": 0.935
   },
   "rtl/dmr/cnr10": {
    "digiham": 0.977,
@@ -17314,6 +17550,10 @@ cat > tests/sens/baseline.json <<'__SPECTRA_FINE_FILE__'
   "rtl/dmr/fading100": {
    "digiham": 0.895,
    "dsd-fme": 0.812
+  },
+  "rtl/dmr/idle_adj12k5": {
+   "digiham": 0.0,
+   "dsd-fme": 0.0
   },
   "rtl/dmr/phasenoise": {
    "digiham": 0.992,

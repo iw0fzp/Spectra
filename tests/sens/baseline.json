@@ -47,17 +47,21 @@
    "digiham": 0.992,
    "dsd-fme": 0.932
   },
+  "airspy/dmr/cfo-15ppm": {
+   "digiham": 0.992,
+   "dsd-fme": 0.945
+  },
   "airspy/dmr/cfo20ppm": {
-   "digiham": 0.0,
-   "dsd-fme": 0.0
+   "digiham": 0.992,
+   "dsd-fme": 0.945
   },
   "airspy/dmr/cfo2ppm": {
-   "digiham": 0.992,
-   "dsd-fme": 0.93
+   "digiham": 1.028,
+   "dsd-fme": 0.945
   },
   "airspy/dmr/cfo5khz": {
-   "digiham": 0.977,
-   "dsd-fme": 0.898
+   "digiham": 1.026,
+   "dsd-fme": 0.966
   },
   "airspy/dmr/cnr10": {
    "digiham": 0.992,
@@ -90,6 +94,10 @@
   "airspy/dmr/fading100": {
    "digiham": 0.979,
    "dsd-fme": 0.792
+  },
+  "airspy/dmr/idle_adj12k5": {
+   "digiham": 0.0,
+   "dsd-fme": 0.0
   },
   "airspy/dmr/phasenoise": {
    "digiham": 0.977,
@@ -202,17 +210,21 @@
    "digiham": 0.992,
    "dsd-fme": 0.938
   },
+  "rtl/dmr/cfo-15ppm": {
+   "digiham": 0.992,
+   "dsd-fme": 0.93
+  },
   "rtl/dmr/cfo20ppm": {
-   "digiham": 0.0,
-   "dsd-fme": 0.0
+   "digiham": 0.992,
+   "dsd-fme": 0.93
   },
   "rtl/dmr/cfo2ppm": {
-   "digiham": 0.992,
-   "dsd-fme": 0.924
+   "digiham": 1.028,
+   "dsd-fme": 0.93
   },
   "rtl/dmr/cfo5khz": {
-   "digiham": 0.992,
-   "dsd-fme": 0.896
+   "digiham": 1.038,
+   "dsd-fme": 0.935
   },
   "rtl/dmr/cnr10": {
    "digiham": 0.977,
@@ -245,6 +257,10 @@
   "rtl/dmr/fading100": {
    "digiham": 0.895,
    "dsd-fme": 0.812
+  },
+  "rtl/dmr/idle_adj12k5": {
+   "digiham": 0.0,
+   "dsd-fme": 0.0
   },
   "rtl/dmr/phasenoise": {
    "digiham": 0.992,
