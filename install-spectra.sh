@@ -20,10 +20,10 @@ tablet o telefono). Versione 7.37, creato da IW0FZP.
 - **Tre ricevitori**: RTL-SDR generica (V2), RTL-SDR Blog V3 (TCXO, bias-tee) e Airspy Mini (12 bit, 3 o 6 MS/s,
   guadagno sul profilo di linearità), scelti nelle Impostazioni, ognuno con il suo profilo di configurazione.
 - **Cursore di sintonia** sotto lo spettro: in ascolto si cambia frequenza dentro la banda ricevuta senza buchi
-  nell'audio.
+  nell'audio; al rilascio si centra sul segnale.
 - **Scanner a banchi** (intervalli con passo o elenchi di frequenze), con memorie prioritarie, esclusioni e
   conferma con la decodifica nei banchi digitali: un segnale entra nel registro solo se è reale.
-- **Registro** delle attività, raggruppabile per frequenza, con TG, ID, slot e nominativi; esportazione CSV.
+- **Registro** delle attività, raggruppabile per frequenza, con TG, ID, slot, nominativi e toni; esportazione CSV.
 - **Toni delle chiamate FM**: subtono CTCSS o codice DCS, cifre DTMF e chiamate selettive a cinque toni (CCIR,
   ZVEI, EEA), mostrati in diretta e scritti nel registro.
 - **Decodifica digitale** con dsd-fme oppure, per il DMR, con digiham (il decoder di OpenWebRX).
@@ -257,8 +257,15 @@ e lo riporta al centro da solo, seguendo anche la deriva. Funziona quando il seg
 - Dopo qualche secondo su un segnale stabile Spectra stima l'errore della chiavetta in ppm e propone la
   correzione da impostare, con il pulsante **Applica**: così anche l'FM e la scansione partono centrati.
 - La stima passa da una frequenza all'altra: un nuovo canale digitale parte già corretto.
-- Si spegne in Impostazioni → Ascolto ("AFC"); la correzione massima predefinita è 7,5 kHz.
+- Si spegne in Impostazioni → Ascolto ("AFC"); la correzione massima predefinita è 7,5 kHz attorno al centro.
 - Non agisce su FM e AM, dove il filtro di canale è già abbastanza largo.
+- **Ricerca larga della portante** (canali da 12,5 kHz): finché l'errore della chiavetta non è noto, se il canale
+  è vuoto ma vicino c'è un segnale, Spectra si sposta lì. Cerca fino a 30 ppm (circa 13 kHz a 433 MHz, al
+  massimo 18 kHz), mai dove starebbe il canale accanto, e torna indietro se il decoder non aggancia entro due
+  secondi. Con 20 ppm di errore a 433 MHz il DMR passa da niente al 93% di trame giuste. Si spegne in
+  Impostazioni → Ascolto.
+- **Ripasso dell'inizio**: dopo un aggancio il decoder riceve di nuovo gli ultimi 0,64 s rifatti alla frequenza
+  giusta, così l'intestazione con ID e talkgroup non va persa.
 
 ## Hotspot Wi-Fi: Spectra in giro, dal telefono
 
@@ -332,7 +339,7 @@ tengono gli ultimi 14 (modificabile). Dall'elenco si scarica o si ripristina ogn
 
 ## Correzione PPM
 
-Un solo numero in Impostazioni → Chiavetta → Correzione PPM. Con la RTL-SDR Blog V3 (TCXO) va bene 0. Con una chiavetta senza TCXO, se le stazioni compaiono spostate di qualche kHz, prova valori tra -60 e +60 finché il segnale non cade al centro del canale; nei modi digitali l'AFC ricentra comunque da solo i piccoli scostamenti.
+Un solo numero in Impostazioni → Chiavetta → Correzione PPM. Con la RTL-SDR Blog V3 (TCXO) va bene 0. Con una chiavetta senza TCXO, se le stazioni compaiono spostate di qualche kHz, prova valori tra -60 e +60 finché il segnale non cade al centro del canale; nei modi digitali l'AFC ricentra da solo i piccoli scostamenti e la ricerca larga anche quelli grandi, ma un PPM giusto resta la soluzione migliore.
 ## DAB e DAB+
 
 Scheda **DAB**: radio digitale della Banda III (174-240 MHz), decodificata da
@@ -396,8 +403,13 @@ Sono inclusi, spenti, anche *VHF 2 m*, *UHF 70 cm ripetitori* e *PMR446*, utili 
   su un canale disturbato sale e il rumore non apre lo squelch. Vale per l'ascolto manuale e per l'audio quando lo
   scanner si ferma su un segnale. La stima riparte da zero a ogni cambio di frequenza e si assesta in pochi secondi.
 - **Soglia**: 8-12 dB è un buon compromesso. Più bassa trova segnali deboli ma registra anche disturbi.
-- **Birdie**: le chiavette generano portanti spurie fisse. Si riconoscono perché compaiono sempre, con SNR costante:
-  escluderle con ⛔.
+- **Birdie**: le chiavette generano portanti spurie fisse. Spectra le riconosce da sola (portanti strette e
+  ferme, presenti passata dopo passata) e le esclude in automatico; l'elenco è nella scheda Scanner, «Spurie
+  escluse da Spectra», con Ripristina ed Escludi per sempre. Quelle che sfuggono si escludono con ⛔.
+- **Soglia imparata**: per ogni canale Spectra impara il rumore abituale e alza la soglia dove il fondo è più
+  alto, così un canale disturbato non riempie il registro di sessioni false.
+- **Intermodulazione**: con segnali forti vicini la chiavetta crea copie false; Spectra se ne accorge confrontando
+  due letture a guadagni diversi e abbassa il guadagno solo dove serve (avviso nella scheda Ascolto).
 - **NXDN48** usa canali da 6,25 kHz: creare un banco con passo e banda 6,25.
 
 ## Decodifica digitale
@@ -506,6 +518,15 @@ L'icona (un'antenna che irradia) compare nella scheda del browser. Su telefono, 
 - **Audio a scatti**: rete Wi-Fi debole; l'audio viaggia sul WebSocket insieme ai grafici.
 - **Il digitale non decodifica**: controllare PPM, provare il modo specifico invece di AUTO, guardare la scheda Decoder.
 
+## Prove di sensibilità (per chi modifica il codice)
+
+`tests/sens/sens.py` passa segnali generati al computer nella stessa catena d'ascolto di Spectra, per le RTL-SDR e
+per l'Airspy, e misura DMR (trame voce giuste con dsd-fme e digiham), FM (SINAD), CW (caratteri giusti) e toni
+(CTCSS, DCS, DTMF, selettive) con rumore, scostamento di frequenza, evanescenza, rumore di fase, canale accanto e
+segnale forte vicino. Confronta i risultati con `tests/sens/baseline.json` e fallisce se qualcosa peggiora oltre la
+tolleranza. Livello rapido circa 3 minuti, completo circa 15. Le prove DMR richiedono una registrazione del
+discriminatore indicata con `SPECTRA_DMR_SAMPLE`. Dettagli nel [README della cartella](tests/sens/README.md).
+
 ## Nota
 
 In Italia l'ascolto di comunicazioni non destinate al pubblico è regolato dalla legge: l'uso dei banchi
@@ -527,6 +548,10 @@ e [Dire Wolf](https://github.com/wb2osz/direwolf). L'elenco dei satelliti viene 
 [Ferrite](https://github.com/FerriteFW) (licenza CC BY-SA 4.0); le mappe usano [Leaflet](https://leafletjs.com)
 e OpenStreetMap.
 
+Alcune idee delle versioni 7.32-7.36 (intermodulazione, soglia imparata e spurie, prove di sensibilità, toni FM,
+ricerca larga della portante) vengono da [OnAir SDR](https://github.com/adswill/OnAir-SDR); il codice è scritto da
+zero per Spectra.
+
 La decodifica della voce AMBE (dsd-fme, softmbe) usa mbelib, che implementa algoritmi coperti da brevetti in
 alcuni paesi: verificate le norme del vostro paese prima di usarla.
 __SPECTRA_FINE_FILE__
@@ -545,14 +570,17 @@ Per l'installazione rapida e i crediti vedi il [README](README.md); per le novit
 - Ricezione e decodifica del CW (telegrafia): la nota viene agganciata da sola e il testo Morse compare sotto la
   frequenza, da 4 a 60 parole al minuto (capitolo 5).
 - Scanner a banchi con conferma dei segnali digitali, memorie prioritarie ed esclusioni.
-- Registro di tutte le trasmissioni, con talkgroup, ID, nominativi e testo del CW.
+- Registro di tutte le trasmissioni, con talkgroup, ID, nominativi, testo del CW e toni delle chiamate FM
+  (CTCSS, DCS, DTMF, selettive a cinque toni; capitolo 7).
 - ACARS, DAB e DAB+, ADS-B, satelliti radioamatoriali con correzione Doppler, APRS e radiosonde.
 - Tre ricevitori supportati, ognuno con il suo profilo di impostazioni: RTL-SDR generica (V2), RTL-SDR Blog V3,
   Airspy Mini (capitolo 17).
 - Cursore di sintonia sotto lo spettro: in ascolto si cambia frequenza dentro la banda mostrata senza buchi
   nell'audio (capitolo 5).
 - Strumenti per la qualità della ricezione: avviso di saturazione, ricerca del guadagno giusto, verifica dei
-  segnali doppi, calibrazione PPM.
+  segnali doppi, intermodulazione evitata, spurie escluse da sole, calibrazione PPM.
+- Modi digitali anche con la chiavetta molto fuori frequenza: ricerca larga della portante e ripasso
+  dell'inizio della trasmissione dopo l'aggancio (capitolo 17).
 
 ## Indice
 
@@ -703,10 +731,11 @@ chiavetta: mentre sono attivi, ascolto e scansione si fermano e ripartono quando
   sposta. In una zona senza segnali, o se la stazione ha appena smesso di trasmettere, resta dove l'hai lasciato. Il ricevitore
   resta fermo: cambia solo la sintonia digitale, quindi l'audio non si interrompe. Le zone tratteggiate ai lati
   sono fuori dal filtro d'ingresso (oltre 100 kHz dal centro) e non si raggiungono. Con la tastiera: frecce ← →
-  passi di 1,25 kHz, Pagina su/giù 12,5 kHz. Con le RTL-SDR, se il canale finirebbe sul centro esatto della banda
-  (dove la chiavetta ha un disturbo fisso), Spectra risintonizza la chiavetta e la banda mostrata si sposta. Anche
-  un clic sullo spettro, dentro la banda, sintonizza e aggancia allo stesso modo. La frequenza scritta nel campo
-  resta quella di partenza.
+  passi di 1,25 kHz, Pagina su/giù 12,5 kHz. Con le RTL-SDR, se il canale finirebbe sul centro della banda
+  (dove la chiavetta ha un disturbo fisso), Spectra sposta la chiavetta del minimo indispensabile (circa 14 kHz
+  con canali da 12,5): la banda mostrata scorre di poco e il cursore la segue restando sul segnale. Anche un
+  clic sullo spettro, dentro la banda, sintonizza e aggancia allo stesso modo. Il campo Frequenza segue il
+  cursore, quindi i tasti ±12,5k, Ascolta e Memorizza partono dalla frequenza su cui sei davvero.
 - **★ Memorizza** salva frequenza, modo, banda, squelch e slot in una memoria.
 
 **Testo del CW.** In modo CW, sotto la frequenza compare una riga con il testo decodificato, la velocità in
@@ -721,9 +750,12 @@ segnali deboli su un canale pulito e resta chiuso su uno disturbato.
 
 **Audio DMR**: slot 1, slot 2 o entrambi. In DMR via ripetitore i due slot portano conversazioni diverse.
 
-**Ultime chiamate**: per i modi digitali l'elenco delle trasmissioni con slot, talkgroup, ID, nominativo
-(dal database RadioID o dagli alias) e durata. Le trasmissioni ascoltate qui entrano anche nel Registro, sotto
-il banco «Ascolto».
+**Ultime chiamate**: le trasmissioni ascoltate dall'inizio alla fine, una riga quando ciascuna finisce: ora,
+frequenza, modo, durata e, secondo il modo, slot, talkgroup, ID, nominativo (dal database RadioID o dagli alias),
+testo del CW, toni FM e audio registrato. Comprende sia l'ascolto manuale sia le soste dello scanner e della
+scansione delle memorie. Mostra quello che è successo da quando hai aperto la pagina; lo storico completo è nel
+Registro (le trasmissioni ascoltate da qui stanno sotto il banco «Ascolto»). Un tocco sulla frequenza ti mette
+in ascolto lì.
 
 **Flusso MP3 per altre app.** Lo stesso audio che senti nel browser, come flusso MP3 da aprire in VLC, nelle
 app radio del telefono o in un lettore di rete. **Copia indirizzo** o **Scarica playlist .m3u**; scegli la
@@ -783,8 +815,12 @@ digitali, aspetta fino a 8 secondi la conferma del decoder. Un segnale non confe
 fantasma e il canale viene saltato per 3 minuti. Lo scanner è pensato per essere preciso, non per essere il
 più veloce possibile.
 
-**Ultime rilevazioni**: gli ultimi segnali trovati. Un clic su una barra del grafico di scansione sintonizza
-quel canale.
+**Ultime rilevazioni**: i segnali trovati dallo scanner, una riga nel momento in cui un canale supera la soglia:
+ora, frequenza, banco e rapporto segnale/rumore. Dice solo che lì c'era qualcosa, non cosa si è sentito: se il
+banco ha «Ascolta» attivo, lo scanner si ferma e alla fine della trasmissione la chiamata compare in **Ultime
+chiamate** (scheda Ascolto); con «Ascolta» spento resta solo la rilevazione. **⛔** esclude subito quella
+frequenza. Anche questo elenco parte da quando hai aperto la pagina. Un clic su una barra del grafico di
+scansione sintonizza quel canale.
 
 **Frequenze escluse (lockout)**: quelle tolte con ⛔, più quelle che aggiungi a mano. Si riattivano da qui.
 
@@ -17692,7 +17728,9 @@ I valori di riferimento DMR in `baseline.json` valgono per il campione con cui s
 ## Cosa dicono i numeri attuali
 
 - Le scale di CNR mostrano dove cede ciascun modo: il DMR scende sotto l'80% di trame giuste tra 10 e 8 dB e alla metà intorno a 6 dB, l'FM ha circa 10 dB di SINAD a 5 dB di CNR, il CW regge fino a circa -10 dB (il filtro stretto guadagna quasi 20 dB rispetto ai 12,5 kHz).
-- Con 20 ppm di scostamento (8,7 kHz a 433 MHz) nessun modo riceve: l'AFC del DMR arriva a 4,4 kHz e l'FM e il CW non ne hanno. In pratica lo scostamento si toglie con la correzione PPM della chiavetta; per il DMR la ricerca larga della portante è in programma.
+- Con 20 ppm di scostamento (8,7 kHz a 433 MHz) il DMR riceve come con il segnale centrato (93% di trame giuste) grazie alla ricerca larga della portante; prima della 7.36 non riceveva niente. L'FM e il CW non hanno AFC: per loro lo scostamento si toglie con la correzione PPM della chiavetta.
+- «idle_adj12k5» deve restare a zero: con il canale ascoltato vuoto, un DMR sul canale accanto non viene preso.
+- Toni: riconoscimento completo fino a circa 7 dB di CNR; con evanescenza da mezzo mobile si perde qualche cifra ma non compaiono valori sbagliati.
 - Il segnale forte a 300 kHz toglie circa 3 dB di SINAD in FM con gli 8 bit delle RTL-SDR e quasi niente con i 12 bit dell'Airspy.
 __SPECTRA_FINE_FILE__
 

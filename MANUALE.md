@@ -11,14 +11,17 @@ Per l'installazione rapida e i crediti vedi il [README](README.md); per le novit
 - Ricezione e decodifica del CW (telegrafia): la nota viene agganciata da sola e il testo Morse compare sotto la
   frequenza, da 4 a 60 parole al minuto (capitolo 5).
 - Scanner a banchi con conferma dei segnali digitali, memorie prioritarie ed esclusioni.
-- Registro di tutte le trasmissioni, con talkgroup, ID, nominativi e testo del CW.
+- Registro di tutte le trasmissioni, con talkgroup, ID, nominativi, testo del CW e toni delle chiamate FM
+  (CTCSS, DCS, DTMF, selettive a cinque toni; capitolo 7).
 - ACARS, DAB e DAB+, ADS-B, satelliti radioamatoriali con correzione Doppler, APRS e radiosonde.
 - Tre ricevitori supportati, ognuno con il suo profilo di impostazioni: RTL-SDR generica (V2), RTL-SDR Blog V3,
   Airspy Mini (capitolo 17).
 - Cursore di sintonia sotto lo spettro: in ascolto si cambia frequenza dentro la banda mostrata senza buchi
   nell'audio (capitolo 5).
 - Strumenti per la qualità della ricezione: avviso di saturazione, ricerca del guadagno giusto, verifica dei
-  segnali doppi, calibrazione PPM.
+  segnali doppi, intermodulazione evitata, spurie escluse da sole, calibrazione PPM.
+- Modi digitali anche con la chiavetta molto fuori frequenza: ricerca larga della portante e ripasso
+  dell'inizio della trasmissione dopo l'aggancio (capitolo 17).
 
 ## Indice
 
@@ -169,10 +172,11 @@ chiavetta: mentre sono attivi, ascolto e scansione si fermano e ripartono quando
   sposta. In una zona senza segnali, o se la stazione ha appena smesso di trasmettere, resta dove l'hai lasciato. Il ricevitore
   resta fermo: cambia solo la sintonia digitale, quindi l'audio non si interrompe. Le zone tratteggiate ai lati
   sono fuori dal filtro d'ingresso (oltre 100 kHz dal centro) e non si raggiungono. Con la tastiera: frecce ← →
-  passi di 1,25 kHz, Pagina su/giù 12,5 kHz. Con le RTL-SDR, se il canale finirebbe sul centro esatto della banda
-  (dove la chiavetta ha un disturbo fisso), Spectra risintonizza la chiavetta e la banda mostrata si sposta. Anche
-  un clic sullo spettro, dentro la banda, sintonizza e aggancia allo stesso modo. La frequenza scritta nel campo
-  resta quella di partenza.
+  passi di 1,25 kHz, Pagina su/giù 12,5 kHz. Con le RTL-SDR, se il canale finirebbe sul centro della banda
+  (dove la chiavetta ha un disturbo fisso), Spectra sposta la chiavetta del minimo indispensabile (circa 14 kHz
+  con canali da 12,5): la banda mostrata scorre di poco e il cursore la segue restando sul segnale. Anche un
+  clic sullo spettro, dentro la banda, sintonizza e aggancia allo stesso modo. Il campo Frequenza segue il
+  cursore, quindi i tasti ±12,5k, Ascolta e Memorizza partono dalla frequenza su cui sei davvero.
 - **★ Memorizza** salva frequenza, modo, banda, squelch e slot in una memoria.
 
 **Testo del CW.** In modo CW, sotto la frequenza compare una riga con il testo decodificato, la velocità in
@@ -187,9 +191,12 @@ segnali deboli su un canale pulito e resta chiuso su uno disturbato.
 
 **Audio DMR**: slot 1, slot 2 o entrambi. In DMR via ripetitore i due slot portano conversazioni diverse.
 
-**Ultime chiamate**: per i modi digitali l'elenco delle trasmissioni con slot, talkgroup, ID, nominativo
-(dal database RadioID o dagli alias) e durata. Le trasmissioni ascoltate qui entrano anche nel Registro, sotto
-il banco «Ascolto».
+**Ultime chiamate**: le trasmissioni ascoltate dall'inizio alla fine, una riga quando ciascuna finisce: ora,
+frequenza, modo, durata e, secondo il modo, slot, talkgroup, ID, nominativo (dal database RadioID o dagli alias),
+testo del CW, toni FM e audio registrato. Comprende sia l'ascolto manuale sia le soste dello scanner e della
+scansione delle memorie. Mostra quello che è successo da quando hai aperto la pagina; lo storico completo è nel
+Registro (le trasmissioni ascoltate da qui stanno sotto il banco «Ascolto»). Un tocco sulla frequenza ti mette
+in ascolto lì.
 
 **Flusso MP3 per altre app.** Lo stesso audio che senti nel browser, come flusso MP3 da aprire in VLC, nelle
 app radio del telefono o in un lettore di rete. **Copia indirizzo** o **Scarica playlist .m3u**; scegli la
@@ -249,8 +256,12 @@ digitali, aspetta fino a 8 secondi la conferma del decoder. Un segnale non confe
 fantasma e il canale viene saltato per 3 minuti. Lo scanner è pensato per essere preciso, non per essere il
 più veloce possibile.
 
-**Ultime rilevazioni**: gli ultimi segnali trovati. Un clic su una barra del grafico di scansione sintonizza
-quel canale.
+**Ultime rilevazioni**: i segnali trovati dallo scanner, una riga nel momento in cui un canale supera la soglia:
+ora, frequenza, banco e rapporto segnale/rumore. Dice solo che lì c'era qualcosa, non cosa si è sentito: se il
+banco ha «Ascolta» attivo, lo scanner si ferma e alla fine della trasmissione la chiamata compare in **Ultime
+chiamate** (scheda Ascolto); con «Ascolta» spento resta solo la rilevazione. **⛔** esclude subito quella
+frequenza. Anche questo elenco parte da quando hai aperto la pagina. Un clic su una barra del grafico di
+scansione sintonizza quel canale.
 
 **Frequenze escluse (lockout)**: quelle tolte con ⛔, più quelle che aggiungi a mano. Si riattivano da qui.
 

@@ -39,5 +39,7 @@ I valori di riferimento DMR in `baseline.json` valgono per il campione con cui s
 ## Cosa dicono i numeri attuali
 
 - Le scale di CNR mostrano dove cede ciascun modo: il DMR scende sotto l'80% di trame giuste tra 10 e 8 dB e alla metà intorno a 6 dB, l'FM ha circa 10 dB di SINAD a 5 dB di CNR, il CW regge fino a circa -10 dB (il filtro stretto guadagna quasi 20 dB rispetto ai 12,5 kHz).
-- Con 20 ppm di scostamento (8,7 kHz a 433 MHz) nessun modo riceve: l'AFC del DMR arriva a 4,4 kHz e l'FM e il CW non ne hanno. In pratica lo scostamento si toglie con la correzione PPM della chiavetta; per il DMR la ricerca larga della portante è in programma.
+- Con 20 ppm di scostamento (8,7 kHz a 433 MHz) il DMR riceve come con il segnale centrato (93% di trame giuste) grazie alla ricerca larga della portante; prima della 7.36 non riceveva niente. L'FM e il CW non hanno AFC: per loro lo scostamento si toglie con la correzione PPM della chiavetta.
+- «idle_adj12k5» deve restare a zero: con il canale ascoltato vuoto, un DMR sul canale accanto non viene preso.
+- Toni: riconoscimento completo fino a circa 7 dB di CNR; con evanescenza da mezzo mobile si perde qualche cifra ma non compaiono valori sbagliati.
 - Il segnale forte a 300 kHz toglie circa 3 dB di SINAD in FM con gli 8 bit delle RTL-SDR e quasi niente con i 12 bit dell'Airspy.
