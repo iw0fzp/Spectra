@@ -255,6 +255,7 @@ function callText(c) {
   if (c.tg) p.push(`TG ${c.tg}${c.tg_name ? ' ' + c.tg_name : ''}`);
   if (c.who) p.push(c.who + (c.src && !String(c.who).includes(c.src) ? ` [${c.src}]` : ''));
   else if (c.src) p.push(`ID ${c.src}`);
+  if (c.tones) p.push(c.tones);
   return p.join('  ·  ');
 }
 let cwCut = 0;      // il testo prima di questo punto è stato cancellato con ✕
@@ -276,7 +277,7 @@ function renderCw(s) {
 $('#btnCwClear').onclick = () => { cwCut = +($('#dCw').dataset.len || 0); $('#cwText').innerHTML = '<span>…</span>'; };
 let lastCallsKey = '';
 function renderCalls(calls) {
-  const key = JSON.stringify(calls.map(c => [c.slot, c.tg, c.src, c.who, c.enc, c.ignore, Math.floor(c.dur)]));
+  const key = JSON.stringify(calls.map(c => [c.slot, c.tg, c.src, c.who, c.enc, c.ignore, c.tones, Math.floor(c.dur)]));
   if (key === lastCallsKey) return; lastCallsKey = key;
   $('#dCalls').innerHTML = calls.map(c => `<div class="callrow${c.ignore ? ' ign' : ''}">
     ${c.slot === '1' || c.slot === '2' ? `<span class="slot">${slotLabel(c)}</span>` : ''}
@@ -284,6 +285,7 @@ function renderCalls(calls) {
     ${c.tg ? `<span class="tg">TG ${esc(c.tg)}${c.tg_name ? ' · ' + esc(c.tg_name) : ''}</span>` : ''}
     ${c.who ? `<span class="who">${esc(c.who)}</span>` : (c.src ? `<span class="who">ID ${esc(c.src)}</span>` : '')}
     ${c.enc ? '<span class="enc">CIFRATA</span>' : ''}
+    ${c.tones ? `<span class="tones">${esc(c.tones)}</span>` : ''}
     <span class="muted">${Math.floor(c.dur)} s</span></div>`).join('');
 }
 const liveCalls = [];
@@ -876,7 +878,8 @@ function whoText(r) {
   const one = c => {
     const tg = c.tg ? `TG ${esc(c.tg)}${c.tg_name ? ' ' + esc(c.tg_name) : ''}` : '';
     const who = c.who || c.callsign || c.call || (c.src ? 'ID ' + c.src : '');
-    return [esc(who), tg].filter(Boolean).join(' · ') + (c.enc ? ' <span class="muted">cifrata</span>' : '');
+    const tn = c.tones ? `<span class="tones">${esc(c.tones)}</span>` : '';
+    return [esc(who), tg, tn].filter(Boolean).join(' · ') + (c.enc ? ' <span class="muted">cifrata</span>' : '');
   };
   const list = (r.calls && r.calls.length ? r.calls : (r.info && (r.info.tg || r.info.src || r.info.call) ? [r.info] : []))
     .map(one).filter(Boolean);

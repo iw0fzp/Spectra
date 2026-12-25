@@ -14,6 +14,7 @@ Modi:
        SPECTRA_DMR_SAMPLE; senza, le prove DMR si saltano.
   fm   FM a banda stretta con un tono di 1 kHz a 1,5 kHz di deviazione: SINAD dell'audio (dB).
   cw   telegrafia a 18 parole al minuto: caratteri decodificati correttamente (%).
+  toni CTCSS, DCS, DTMF e selettive (CCIR-1, ZVEI1, EEA) in una chiamata FM: frazione riconosciuta.
 Condizioni: rumore (CNR, potenza della portante sul rumore in 12,5 kHz), scostamento di frequenza, orologio di
 campionamento sbagliato, evanescenza da mezzo mobile, rumore di fase, canale accanto più forte, segnale forte
 lontano.
@@ -22,7 +23,7 @@ Uso:
   python3 tests/sens/sens.py                    livello rapido, confronto con baseline.json
   python3 tests/sens/sens.py --tier full        tutte le prove
   python3 tests/sens/sens.py --update           riscrive i valori di riferimento (dopo un miglioramento voluto)
-  python3 tests/sens/sens.py --only dmr         solo un modo (dmr, fm, cw)
+  python3 tests/sens/sens.py --only dmr         solo un modo (dmr, fm, cw, toni)
 """
 
 import argparse
@@ -40,14 +41,14 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..")))
-from rtlrx import dsp, engine  # noqa: E402
+from rtlrx import dsp, engine, tones  # noqa: E402
 
 OFF = 60_000                    # in ascolto il ricevitore è sintonizzato 60 kHz sopra il canale
 FREQ = 433_000_000              # frequenza di riferimento per gli scostamenti in ppm
 DMR_HZ_PER_UNIT = 1944.0 / 12500.0
 CHAINS = {"rtl": (960_000, 8), "airspy": (3_000_000, 12)}
 CW_TEXT = "VVV DE IW0XXX TEST "
-TOL = {"dmr": 0.05, "fm": 1.5, "cw": 0.10}      # peggioramento tollerato: 5 punti, 1,5 dB, 10 punti
+TOL = {"dmr": 0.05, "fm": 1.5, "cw": 0.10, "toni": 0.10}   # peggioramento tollerato: punti, dB, punti, punti
 
 
 # --- generazione ------------------------------------------------------------------------------------
@@ -133,7 +134,7 @@ class _Cfg:
         return {"afc": True, "afc_max_khz": 7.5}
 
 
-def chain_run(iq, fs, mode, bw=12_500, sq_db=8.0):
+def chain_run(iq, fs, mode, bw=12_500, sq_db=8.0, on_demod=None):
     """Blocco per blocco come Engine._listen_step. Restituisce (pcm per dsd-fme, audio a 16 kHz, testo CW)."""
     eng = engine.Engine.__new__(engine.Engine)
     eng.listen_fs = fs
@@ -174,6 +175,8 @@ def chain_run(iq, fs, mode, bw=12_500, sq_db=8.0):
                 c.cw.process(y, tone)
                 c.morse.process(c.cw.z, gate=is_open)
             else:
+                if on_demod is not None:
+                    on_demod(d)
                 pcm.append(dsp.to_dsd_pcm(d))
                 audio.append(c.hp.process(c.aud.process(d)))
             t += dt
@@ -284,16 +287,19 @@ def scenarios(tier):
                ("adj20", dict(cnr=15, adj=[(12_500, 20)]))],
         "cw": [("cnr0", dict(cnr=0)), ("cnr-8", dict(cnr=-8)), ("cnr-10", dict(cnr=-10)), ("cnr-12", dict(cnr=-12)),
                ("cfo2ppm", dict(cnr=-5, cfo=ppm2)), ("qsb", dict(cnr=0, fd=0.5))],
+        "toni": [("cnr20", dict(cnr=20)), ("cnr10", dict(cnr=10)), ("cnr7", dict(cnr=7))],
     }
     if tier == "quick":
         return {"rtl": quick, "airspy": {"dmr": [("cnr8", dict(cnr=8)), ("cnr6", dict(cnr=6))], "fm": [("cnr8", dict(cnr=8))],
-                                         "cw": [("cnr-10", dict(cnr=-10))]}}
+                                         "cw": [("cnr-10", dict(cnr=-10))], "toni": [("cnr10", dict(cnr=10))]}}
     full = {m: list(v) for m, v in quick.items()}
     full["dmr"] += [("cnr4", dict(cnr=4)), ("cfo5khz", dict(cnr=20, cfo=5000)),
                     ("adj10", dict(cnr=20, adj=[(12_500, 10)])), ("fading100", dict(cnr=20, fd=100)),
                     ("blocker40", dict(cnr=15, blocker=(300_000, 40)))]
     full["fm"] += [("cnr3", dict(cnr=3)), ("cfo20ppm", dict(cnr=15, cfo=ppm20)), ("sro50ppm", dict(cnr=12, sro=50e-6)), ("phasenoise", dict(cnr=15, pn_hz=30)),
                    ("blocker50", dict(cnr=12, blocker=(300_000, 50)))]
+    full["toni"] += [("cnr5", dict(cnr=5)), ("cfo2ppm", dict(cnr=12, cfo=ppm2)), ("fading", dict(cnr=15, fd=40)),
+                     ("adj20", dict(cnr=12, adj=[(12_500, 20)]))]
     full["cw"] += [("cnr-14", dict(cnr=-14)), ("cfo20ppm", dict(cnr=-5, cfo=ppm20)),
                    ("phasenoise", dict(cnr=-5, pn_hz=10)), ("adj20", dict(cnr=-5, adj=[(1_000, 20)]))]
     return {"rtl": full, "airspy": full}
@@ -317,10 +323,61 @@ def run_point(chain, mode, cond, dmr_path):
         iq = make(fs, bits, dev, **cond)
         _, audio, _ = chain_run(iq, fs, "FM")
         return {"sinad": round(sinad(audio), 1)}
+    if mode == "toni":
+        return {"riconosciuti": tone_score(fs, bits, cond)}
     env = cw_envelope(reps=4)
     iq = make(fs, bits, None, carrier_amp=env, **cond)
     _, _, text = chain_run(iq, fs, "CW")
     return {"chars": round(cw_accuracy(text, 4), 3), "text": text[-60:]}
+
+
+def _tone_signal():
+    """Una trasmissione con tutto: CTCSS, poi DCS, poi DTMF e tre selettive, separati da pause di portante."""
+    fs = 48_000
+    t = lambda sec: np.arange(int(sec * fs)) / fs
+    parts = []
+    parts.append(("ctcss", 350.0 * np.sin(2 * np.pi * 123.0 * t(4.0))))
+    w = tones.dcs_word(0o244)
+    bits = np.array([(w >> i) & 1 for i in range(23)]) * 2 - 1.0
+    tt = t(4.0) * 134.4
+    parts.append(("dcs", np.convolve(bits[tt.astype(int) % 23], dsp.lowpass(250, fs, 401), "same") * 450.0))
+    dt = []
+    for k in "0123456789*#":
+        r = next(i for i, row in enumerate(tones.DTMF_KEYS) if k in row)
+        c = tones.DTMF_KEYS[r].index(k)
+        dt += [750.0 * (np.sin(2 * np.pi * tones.DTMF_ROWS[r] * t(0.06)) + np.sin(2 * np.pi * tones.DTMF_COLS[c] * t(0.06))),
+               np.zeros(int(0.06 * fs))]
+    parts.append(("dtmf", np.concatenate(dt)))
+    for std, digits in (("CCIR-1", "12345"), ("ZVEI1", "12234"), ("EEA", "24680")):
+        name, table, ms = next(x for x in tones.SELCALL if x[0] == std)
+        seq, prev = [], None
+        for d in digits:
+            seq.append("E" if d == prev else d)
+            prev = None if d == prev else d
+        f = np.concatenate([np.full(int(ms / 1000 * fs), float(table[d])) for d in seq])
+        parts.append((f"sel:{std} {digits}", 2000.0 * np.sin(2 * np.pi * np.cumsum(f) / fs)))
+    return parts
+
+
+def tone_score(fs, bits, cond):
+    """Ogni parte è una chiamata a sé (il decoder si azzera tra una chiamata e l'altra, come nel motore)."""
+    score = []
+    for kind, dev in _tone_signal():
+        pad = np.zeros(int(0.3 * 48_000))
+        td = tones.ToneDecoder()
+        chain_run(make(fs, bits, np.concatenate([pad, dev, pad]), **cond), fs, "FM", on_demod=td.process)
+        td.finish()
+        r = td.result()
+        if kind == "ctcss":
+            score.append(float(r.get("ctcss") == "123.0"))
+        elif kind == "dcs":
+            score.append(float(r.get("dcs") == "244N"))
+        elif kind == "dtmf":
+            got, exp = r.get("dtmf", ""), "0123456789*#"
+            score.append(sum(a == b for a, b in zip(got, exp)) / len(exp) if len(got) <= len(exp) + 2 else 0.0)
+        else:
+            score.append(float(kind[4:] in r.get("selcall", [])))
+    return round(float(np.mean(score)), 3)
 
 
 REF = {}
@@ -346,7 +403,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tier", choices=("quick", "full"), default="quick")
     ap.add_argument("--update", action="store_true", help="riscrive i valori di riferimento")
-    ap.add_argument("--only", choices=("dmr", "fm", "cw"))
+    ap.add_argument("--only", choices=("dmr", "fm", "cw", "toni"))
     ap.add_argument("--chain", choices=tuple(CHAINS))
     ap.add_argument("--dmr", default=os.environ.get("SPECTRA_DMR_SAMPLE", ""), help="campione DMR (int16, 48 kHz)")
     ap.add_argument("--baseline", default=os.path.join(HERE, "baseline.json"))

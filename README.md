@@ -1,7 +1,7 @@
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.34, creato da IW0FZP.
+tablet o telefono). Versione 7.35, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -16,6 +16,8 @@ tablet o telefono). Versione 7.34, creato da IW0FZP.
 - **Scanner a banchi** (intervalli con passo o elenchi di frequenze), con memorie prioritarie, esclusioni e
   conferma con la decodifica nei banchi digitali: un segnale entra nel registro solo se è reale.
 - **Registro** delle attività, raggruppabile per frequenza, con TG, ID, slot e nominativi; esportazione CSV.
+- **Toni delle chiamate FM**: subtono CTCSS o codice DCS, cifre DTMF e chiamate selettive a cinque toni (CCIR,
+  ZVEI, EEA), mostrati in diretta e scritti nel registro.
 - **Decodifica digitale** con dsd-fme oppure, per il DMR, con digiham (il decoder di OpenWebRX).
 - **CW (telegrafia)**: ricezione con aggancio automatico della nota, anche fuori centro, ascolto a 700 Hz e
   decodifica del Morse in una riga sotto la frequenza, da 4 a 60 parole al minuto con la velocità imparata da
@@ -477,6 +479,7 @@ system/spectra-wifi-auto  sceglie all'avvio tra Wi-Fi di casa e hotspot
 system/spectra-net    operazioni di sistema consentite a Spectra (ora, hotspot, aggiornamento del sistema, riavvio e spegnimento)
 rtlrx/config.py    configurazione e banchi (data/config.json)
 rtlrx/sim.py       chiavetta simulata
+rtlrx/tones.py     CTCSS, DCS, DTMF e selettive delle chiamate FM
 tests/sens/        prove di sensibilità della catena d'ascolto con valori di riferimento (vedi il suo README)
 static/            interfaccia web, icone e manifest
 data/              config.json (sulla SD)

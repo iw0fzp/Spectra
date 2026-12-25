@@ -48,6 +48,7 @@ DEFAULT = {
         "audio_gain": 1.0,
         "afc": True,             # ricentra da sola la frequenza nei modi digitali (chiavette senza TCXO)
         "afc_max_khz": 7.5,      # correzione massima
+        "tones": True,           # riconosce CTCSS, DCS, DTMF e selettive nelle chiamate FM
     },
     "decoder": {
         "engine": "dsd-fme",     # decoder DMR: "dsd-fme" oppure "digiham" (quello di OpenWebRX)

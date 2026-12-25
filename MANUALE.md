@@ -278,7 +278,7 @@ in scansione.
 
 Tutti i segnali ricevuti: soste dello scanner, scansione delle memorie e ascolto manuale.
 
-- **Cerca**: per talkgroup, ID, nominativo o nome.
+- **Cerca**: per talkgroup, ID, nominativo, nome o tono (per esempio «88.5», «DCS 023», «DTMF»).
 - **Banco** e **Periodo** per filtrare.
 - **Raggruppa per frequenza**: una riga per frequenza con numero di passaggi, primo e ultimo, durata
   dell'ultimo e totale, SNR massimo e chi è stato sentito. L'etichetta «di nuovo» (o «nuovo») resta 10 minuti
@@ -288,6 +288,22 @@ Tutti i segnali ricevuti: soste dello scanner, scansione delle memorie e ascolto
 - **Esporta CSV** (separatore `;`, si apre in Excel e LibreOffice) e **Svuota registro**.
 
 «solo rilevato» indica un segnale registrato senza fermarsi ad ascoltarlo (banco con Ascolta spento).
+
+**Toni delle chiamate FM.** In ascolto e nelle soste dello scanner, per ogni chiamata FM Spectra riconosce e
+scrive nel registro (in azzurro accanto alla chiamata, anche in diretta sotto la frequenza):
+
+- il **subtono CTCSS** (i 50 toni standard da 67,0 a 254,1 Hz) oppure il **codice DCS** (i 104 codici, con la
+  lettera N o I della polarità). Un codice DCS e quello inverso equivalente sono lo stesso segnale (023N e 047I,
+  per esempio): Spectra mostra la forma N. Il subtono va confermato per almeno un secondo e mezzo e per metà
+  della chiamata, quindi nelle trasmissioni molto brevi può mancare;
+- le cifre **DTMF** (0-9, *, #, A-D), anche brevi (40 ms); una cifra conta solo se è isolata da silenzio o da
+  altre cifre, così la voce non viene scambiata per un tasto;
+- le **chiamate selettive a cinque toni** CCIR-1 (100 ms per tono), CCIR-2 (70 ms), ZVEI1, ZVEI2, ZVEI3
+  (70 ms) ed EEA (40 ms), con il tono di ripetizione già sciolto («CCIR-1 11223»). Senza il tono di ripetizione
+  ZVEI1 e ZVEI2 hanno le stesse frequenze e compaiono come «ZVEI». Le sequenze con meno di cinque toni si
+  scartano: meglio niente che un numero sbagliato a cui un'evanescenza ha mangiato un tono.
+
+Si spegne in Impostazioni → Avanzate → Ascolto.
 
 ## 8. Memorie
 
@@ -452,7 +468,7 @@ temperatura** elenca gli avvisi: tensione insufficiente, temperatura sopra 75 °
 - **Scansione**: attesa a fine segnale, ascolto massimo, durata della pausa dopo Salta, silenzio dopo cui si
   apre una nuova sessione nel registro, sample rate.
 - **Ascolto**: margine dello squelch automatico, guadagno audio FM, **AFC** (ricentra la frequenza nei modi
-  digitali) e sua correzione massima.
+  digitali) e sua correzione massima, **Riconosci toni e selettive nelle chiamate FM** (capitolo 7).
 - **Decoder DMR**: **dsd-fme** oppure **digiham** (il decoder DMR di OpenWebRX). Con digiham si decodificano
   DMR e DMR diretto; AUTO e gli altri modi restano a dsd-fme. digiham riconosce da solo la polarità del segnale.
 - **Decoder dsd-fme**: eseguibile, opzioni per ogni modo, polarità DMR invertita, uscita audio DMR.

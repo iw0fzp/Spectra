@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.34, creato da IW0FZP.
+tablet o telefono). Versione 7.35, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -24,6 +24,8 @@ tablet o telefono). Versione 7.34, creato da IW0FZP.
 - **Scanner a banchi** (intervalli con passo o elenchi di frequenze), con memorie prioritarie, esclusioni e
   conferma con la decodifica nei banchi digitali: un segnale entra nel registro solo se è reale.
 - **Registro** delle attività, raggruppabile per frequenza, con TG, ID, slot e nominativi; esportazione CSV.
+- **Toni delle chiamate FM**: subtono CTCSS o codice DCS, cifre DTMF e chiamate selettive a cinque toni (CCIR,
+  ZVEI, EEA), mostrati in diretta e scritti nel registro.
 - **Decodifica digitale** con dsd-fme oppure, per il DMR, con digiham (il decoder di OpenWebRX).
 - **CW (telegrafia)**: ricezione con aggancio automatico della nota, anche fuori centro, ascolto a 700 Hz e
   decodifica del Morse in una riga sotto la frequenza, da 4 a 60 parole al minuto con la velocità imparata da
@@ -485,6 +487,7 @@ system/spectra-wifi-auto  sceglie all'avvio tra Wi-Fi di casa e hotspot
 system/spectra-net    operazioni di sistema consentite a Spectra (ora, hotspot, aggiornamento del sistema, riavvio e spegnimento)
 rtlrx/config.py    configurazione e banchi (data/config.json)
 rtlrx/sim.py       chiavetta simulata
+rtlrx/tones.py     CTCSS, DCS, DTMF e selettive delle chiamate FM
 tests/sens/        prove di sensibilità della catena d'ascolto con valori di riferimento (vedi il suo README)
 static/            interfaccia web, icone e manifest
 data/              config.json (sulla SD)
@@ -809,7 +812,7 @@ in scansione.
 
 Tutti i segnali ricevuti: soste dello scanner, scansione delle memorie e ascolto manuale.
 
-- **Cerca**: per talkgroup, ID, nominativo o nome.
+- **Cerca**: per talkgroup, ID, nominativo, nome o tono (per esempio «88.5», «DCS 023», «DTMF»).
 - **Banco** e **Periodo** per filtrare.
 - **Raggruppa per frequenza**: una riga per frequenza con numero di passaggi, primo e ultimo, durata
   dell'ultimo e totale, SNR massimo e chi è stato sentito. L'etichetta «di nuovo» (o «nuovo») resta 10 minuti
@@ -819,6 +822,22 @@ Tutti i segnali ricevuti: soste dello scanner, scansione delle memorie e ascolto
 - **Esporta CSV** (separatore `;`, si apre in Excel e LibreOffice) e **Svuota registro**.
 
 «solo rilevato» indica un segnale registrato senza fermarsi ad ascoltarlo (banco con Ascolta spento).
+
+**Toni delle chiamate FM.** In ascolto e nelle soste dello scanner, per ogni chiamata FM Spectra riconosce e
+scrive nel registro (in azzurro accanto alla chiamata, anche in diretta sotto la frequenza):
+
+- il **subtono CTCSS** (i 50 toni standard da 67,0 a 254,1 Hz) oppure il **codice DCS** (i 104 codici, con la
+  lettera N o I della polarità). Un codice DCS e quello inverso equivalente sono lo stesso segnale (023N e 047I,
+  per esempio): Spectra mostra la forma N. Il subtono va confermato per almeno un secondo e mezzo e per metà
+  della chiamata, quindi nelle trasmissioni molto brevi può mancare;
+- le cifre **DTMF** (0-9, *, #, A-D), anche brevi (40 ms); una cifra conta solo se è isolata da silenzio o da
+  altre cifre, così la voce non viene scambiata per un tasto;
+- le **chiamate selettive a cinque toni** CCIR-1 (100 ms per tono), CCIR-2 (70 ms), ZVEI1, ZVEI2, ZVEI3
+  (70 ms) ed EEA (40 ms), con il tono di ripetizione già sciolto («CCIR-1 11223»). Senza il tono di ripetizione
+  ZVEI1 e ZVEI2 hanno le stesse frequenze e compaiono come «ZVEI». Le sequenze con meno di cinque toni si
+  scartano: meglio niente che un numero sbagliato a cui un'evanescenza ha mangiato un tono.
+
+Si spegne in Impostazioni → Avanzate → Ascolto.
 
 ## 8. Memorie
 
@@ -983,7 +1002,7 @@ temperatura** elenca gli avvisi: tensione insufficiente, temperatura sopra 75 °
 - **Scansione**: attesa a fine segnale, ascolto massimo, durata della pausa dopo Salta, silenzio dopo cui si
   apre una nuova sessione nel registro, sample rate.
 - **Ascolto**: margine dello squelch automatico, guadagno audio FM, **AFC** (ricentra la frequenza nei modi
-  digitali) e sua correzione massima.
+  digitali) e sua correzione massima, **Riconosci toni e selettive nelle chiamate FM** (capitolo 7).
 - **Decoder DMR**: **dsd-fme** oppure **digiham** (il decoder DMR di OpenWebRX). Con digiham si decodificano
   DMR e DMR diretto; AUTO e gli altri modi restano a dsd-fme. digiham riconosce da solo la polarità del segnale.
 - **Decoder dsd-fme**: eseguibile, opzioni per ogni modo, polarità DMR invertita, uscita audio DMR.
@@ -1112,6 +1131,22 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Toni e selettive delle chiamate FM nel registro (v7.35): per ogni chiamata FM, in ascolto e nelle soste dello
+scanner, Spectra riconosce il subtono CTCSS (50 toni standard) o il codice DCS (104 codici, polarità N/I, parola
+Golay a 134,4 bit/s), le cifre DTMF e le chiamate selettive a cinque toni CCIR-1, CCIR-2, ZVEI1, ZVEI2, ZVEI3 ed
+EEA, con il tono di ripetizione sciolto. Si vedono in diretta accanto alla chiamata e restano nel registro
+(nuova colonna, ricercabile, esportata nel CSV; i registri esistenti si aggiornano da soli). Si lavora
+sull'uscita del discriminatore, prima del filtro che toglie i subtoni dall'audio. Contro i falsi: il subtono
+deve essere una riga sola che porta gran parte dell'energia sotto i 260 Hz e restare per metà della chiamata;
+il DCS vale solo se la stessa parola si ripete tre volte esatta a 23 bit di distanza, e quando c'è un DCS il
+CTCSS non si cerca (le sue righe spettrali lo ingannerebbero); una cifra DTMF deve avere le due frequenze entro
+il 2% (misurate dallo sfasamento, non solo dal filtro) ed essere isolata da silenzio o da altre cifre; una
+selettiva deve avere almeno cinque toni di durata coerente. Verificato con circa tre minuti di parlato
+sintetico (voci maschili e femminili, velocità diverse) e con suoni musicali: nessun tono falso. Riconoscimento completo fino a circa 7 dB di
+rapporto portante/rumore; con evanescenza da mezzo mobile si perde qualche cifra ma non compaiono cifre o
+numeri sbagliati. Le prove dei toni sono entrate nella batteria di sensibilità. Si spegne in Impostazioni →
+Avanzate → Ascolto. Idea ripresa da OnAir SDR (scritto da zero per Spectra).
 
 Prove di sensibilità con valori di riferimento (v7.34): nuova cartella tests/sens con una batteria che genera
 segnali difficili e li passa nella stessa catena d'ascolto di Spectra (riduzione del campionamento, mixer, filtri
@@ -2513,7 +2548,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.34"
+__version__ = "7.35"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -2574,6 +2609,7 @@ DEFAULT = {
         "audio_gain": 1.0,
         "afc": True,             # ricentra da sola la frequenza nei modi digitali (chiavette senza TCXO)
         "afc_max_khz": 7.5,      # correzione massima
+        "tones": True,           # riconosce CTCSS, DCS, DTMF e selettive nelle chiamate FM
     },
     "decoder": {
         "engine": "dsd-fme",     # decoder DMR: "dsd-fme" oppure "digiham" (quello di OpenWebRX)
@@ -3666,7 +3702,8 @@ CREATE TABLE IF NOT EXISTS calls (
     who TEXT,
     tg_name TEXT,
     enc INTEGER DEFAULT 0,
-    audio TEXT
+    audio TEXT,
+    tones TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_calls_start ON calls(start_ts);
 CREATE INDEX IF NOT EXISTS idx_calls_session ON calls(session_id);
@@ -3690,7 +3727,7 @@ CREATE INDEX IF NOT EXISTS idx_acars_tail ON acars(tail);
 ACARS_COLS = ("ts", "freq", "channel", "level", "error", "mode", "label", "block_id", "ack",
               "tail", "flight", "msgno", "sublabel", "text", "raw")
 CALL_COLS = ("session_id", "freq", "start_ts", "end_ts", "mode", "slot", "tg", "src",
-             "callsign", "who", "tg_name", "enc", "audio")
+             "callsign", "who", "tg_name", "enc", "audio", "tones")
 
 
 class Store:
@@ -3706,6 +3743,9 @@ class Store:
         self.db.execute("PRAGMA wal_autocheckpoint=4000")   # checkpoint ogni ~16 MB invece di ~4 MB
         self.db.executescript(SCHEMA)
         self.db.executescript(ACARS_SCHEMA)
+        # registri creati prima della 7.35: manca la colonna dei toni (CTCSS, DCS, DTMF, selettive)
+        if "tones" not in [r[1] for r in self.db.execute("PRAGMA table_info(calls)")]:
+            self.db.execute("ALTER TABLE calls ADD COLUMN tones TEXT")
         self.db.commit()
         self.lock = threading.Lock()
         self.open = {}          # freq -> dati della sessione aperta
@@ -3812,8 +3852,8 @@ class Store:
             like = f"%{q}%"
             w.append("(printf('%.5f', freq / 1e6) LIKE ? OR info LIKE ? OR mode LIKE ? OR id IN ("
                      "SELECT session_id FROM calls WHERE tg LIKE ? OR src LIKE ? OR callsign LIKE ?"
-                     " OR who LIKE ? OR tg_name LIKE ?))")
-            a += [like] * 8
+                     " OR who LIKE ? OR tg_name LIKE ? OR tones LIKE ?))")
+            a += [like] * 9
         if bank:
             w.append("bank=?"); a.append(bank)
         if freq:
@@ -3845,15 +3885,15 @@ class Store:
             calls = {}
             if ids:
                 for c in self.db.execute(
-                        f"SELECT session_id, tg, tg_name, src, callsign, who, slot, enc FROM calls"
+                        f"SELECT session_id, tg, tg_name, src, callsign, who, slot, enc, tones FROM calls"
                         f" WHERE session_id IN ({','.join('?' * len(ids))}) ORDER BY start_ts", ids):
                     calls.setdefault(c["session_id"], []).append(dict(c))
             for d in items:
                 seen, out = set(), []
                 for c in calls.get(d["id"], []):
-                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"]):
-                        continue            # chiamate FM/AM: niente da mostrare
-                    key = (c["tg"], c["src"], c["callsign"])
+                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"] or c["tones"]):
+                        continue            # chiamate FM/AM senza toni: niente da mostrare
+                    key = (c["tg"], c["src"], c["callsign"], c["tones"])
                     if key not in seen:
                         seen.add(key)
                         out.append({k: v for k, v in c.items() if k != "session_id" and v not in (None, "", 0)})
@@ -3881,16 +3921,18 @@ class Store:
                 freqs = [d["freq"] for d in items]
                 calls = {}
                 for c in self.db.execute(
-                        f"""SELECT s.freq AS freq, c.tg, c.tg_name, c.src, c.callsign, c.who, c.slot, c.enc
+                        f"""SELECT s.freq AS freq, c.tg, c.tg_name, c.src, c.callsign, c.who, c.slot, c.enc,
+                                   c.tones
                             FROM calls c JOIN sessions s ON s.id = c.session_id
                             WHERE c.session_id IN (SELECT id FROM sessions{where})
                               AND s.freq IN ({','.join('?' * len(freqs))})
                             ORDER BY c.start_ts DESC""", args + freqs):
-                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"]):
+                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"] or c["tones"]):
                         continue
                     lst = calls.setdefault(c["freq"], [])
-                    key = (c["tg"], c["src"], c["callsign"])
-                    if len(lst) < 6 and key not in [(x.get("tg"), x.get("src"), x.get("callsign")) for x in lst]:
+                    key = (c["tg"], c["src"], c["callsign"], c["tones"])
+                    if len(lst) < 6 and key not in [(x.get("tg"), x.get("src"), x.get("callsign"), x.get("tones"))
+                                                    for x in lst]:
                         lst.append({k: v for k, v in dict(c).items() if k != "freq" and v not in (None, "", 0)})
                 for d in items:
                     ls = last.get(d["last_id"], {})
@@ -3946,8 +3988,8 @@ class Store:
         if bank:
             w.append("s.bank=?"); a.append(bank)
         if q:
-            w.append("(c.tg=? OR c.src=? OR c.callsign LIKE ? OR c.who LIKE ? OR c.tg_name LIKE ?)")
-            a += [q, q, f"%{q}%", f"%{q}%", f"%{q}%"]
+            w.append("(c.tg=? OR c.src=? OR c.callsign LIKE ? OR c.who LIKE ? OR c.tg_name LIKE ? OR c.tones LIKE ?)")
+            a += [q, q, f"%{q}%", f"%{q}%", f"%{q}%", f"%{q}%"]
         where = (" WHERE " + " AND ".join(w)) if w else ""
         sql = f"FROM calls c LEFT JOIN sessions s ON s.id=c.session_id{where}"
         with self.lock:
@@ -3967,12 +4009,12 @@ class Store:
         buf = io.StringIO()
         w = csv.writer(buf, delimiter=";")
         w.writerow(["inizio", "durata_s", "freq_mhz", "modo", "slot", "talkgroup", "nome_tg",
-                    "id", "nominativo", "chi", "cifrata", "audio"])
+                    "id", "nominativo", "chi", "cifrata", "audio", "toni"])
         for d in data:
             w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(d["start_ts"])), d["duration"],
                         f"{d['freq'] / 1e6:.5f}", d["mode"] or "", d["slot"] or "", d["tg"] or "",
                         d["tg_name"] or "", d["src"] or "", d["callsign"] or "", d["who"] or "",
-                        "sì" if d["enc"] else "", d["audio"] or ""])
+                        "sì" if d["enc"] else "", d["audio"] or "", d.get("tones") or ""])
         return buf.getvalue()
 
     # --- ACARS ------------------------------------------------------------------
@@ -6001,6 +6043,7 @@ import numpy as np
 
 from . import devices, dsp
 from .learn import SPUR_HOLD_WIDTH, ScanLearn, channel_width
+from .tones import ToneDecoder
 from .acars import AcarsRunner
 from .adsb import AdsbRunner
 from .dab import CHANNELS as DAB_CHANNELS, DabRunner
@@ -6186,6 +6229,8 @@ class ListenChain:
             self.ch2 = dsp.DecimatingFIR(dsp.lowpass(float(np.clip(bw * 0.42, 2600.0, 7000.0)), 48_000, 127),
                                          1, np.complex64)
         self.fm = dsp.FMDemod()
+        # toni delle chiamate FM (CTCSS, DCS, DTMF, selettive): sul discriminatore, prima del passa-alto
+        self.tones = ToneDecoder(CHAN_FS) if mode in ("FM", "AUTO") else None
         self.aud = dsp.DecimatingFIR(dsp.audio_taps(48_000), 3, np.float32)
         self.hp = dsp.DecimatingFIR(dsp.highpass(300, 16_000, 129), 1, np.float32)
         self.am_dc = None
@@ -7613,7 +7658,7 @@ class Engine(threading.Thread):
                "tg": call.get("tg"), "src": call.get("src"),
                "callsign": ident["callsign"] or (cw_callsign(call["cw_text"]) if call.get("cw_text") else None),
                "who": call.get("cw_text") or ident["who"], "tg_name": ident["tg_name"], "enc": int(bool(call.get("enc"))),
-               "audio": audio}
+               "audio": audio, "tones": call.get("tones")}
         row["id"] = self.store.add_call(row)
         row["duration"] = round(dur, 1)
         self.ev.emit(dict(row, t="call"))
@@ -7652,7 +7697,8 @@ class Engine(threading.Thread):
             out.append({"slot": call.get("slot"), "mode": call.get("mode"), "tg": call.get("tg"),
                         "src": call.get("src"), "tg_name": ident["tg_name"], "who": ident["who"],
                         "enc": bool(call.get("enc")), "ignore": ident["ignore"],
-                        "dur": round(now - call["start"], 1), "cc": call.get("cc"), "ran": call.get("ran")})
+                        "dur": round(now - call["start"], 1), "cc": call.get("cc"), "ran": call.get("ran"),
+                        "tones": call.get("tones")})
         return sorted(out, key=lambda x: x["slot"] or "")
 
     def _afc_on(self, c):
@@ -7806,9 +7852,14 @@ class Engine(threading.Thread):
                              "mode": c.mode if c.mode in ("AM", "CW", "APRS") else "FM", "enc": False}
                 if c.morse is not None:
                     c.fm_call["cw_mark"] = c.morse.total
+                if c.tones is not None:
+                    c.tones.reset()
                 if self.recorder is not None and self.recorder.enabled(fm=True):
                     self.recorder.start(c.fm_call["uid"], now)
             c.fm_call["last"] = now
+            if c.tones is not None and c.fm_call["mode"] == "FM" and lcfg.get("tones", True):
+                c.tones.process(d)
+                c.fm_call["tones"] = c.tones.text() or None
             if self.recorder is not None:
                 self.recorder.write(c.fm_call["uid"], 16000, pcm)
         if c.fm_call and c.morse is not None:
@@ -7816,6 +7867,9 @@ class Engine(threading.Thread):
             if txt:
                 c.fm_call["cw_text"] = txt[-200:]
         if c.fm_call and (digital or now - c.fm_call["last"] > 1.5):
+            if c.tones is not None and c.fm_call.get("mode") == "FM" and lcfg.get("tones", True):
+                c.tones.finish()            # chiude una selettiva arrivata proprio in fondo
+                c.fm_call["tones"] = c.tones.text() or None
             self._finish_call(c.fm_call, c.freq, fm=True, discard=digital)
             c.fm_call = None
 
@@ -10960,6 +11014,439 @@ class ScanLearn:
         self.dirty = True
 __SPECTRA_FINE_FILE__
 
+cat > rtlrx/tones.py <<'__SPECTRA_FINE_FILE__'
+"""Toni e segnalazioni delle chiamate FM: CTCSS, DCS, DTMF e chiamate selettive a cinque toni (CCIR, ZVEI, EEA).
+
+Si lavora sull'uscita del discriminatore (in hertz di deviazione), prima del filtro passa-alto dell'audio che
+toglie proprio i subtoni. Due rami: 8 kS/s per DTMF e selettive (300-3400 Hz) e 1 kS/s per CTCSS e DCS (sotto i
+300 Hz). Ogni riconoscimento chiede conferme ripetute, perché la voce e il rumore non vanno scambiati per toni.
+"""
+
+import numpy as np
+
+from . import dsp
+
+# toni CTCSS (EIA/TIA-603), in Hz
+CTCSS = (67.0, 69.3, 71.9, 74.4, 77.0, 79.7, 82.5, 85.4, 88.5, 91.5, 94.8, 97.4, 100.0, 103.5, 107.2, 110.9,
+         114.8, 118.8, 123.0, 127.3, 131.8, 136.5, 141.3, 146.2, 151.4, 156.7, 159.8, 162.2, 165.5, 167.9, 171.3,
+         173.8, 177.3, 179.9, 183.5, 186.2, 189.9, 192.8, 196.6, 199.5, 203.5, 206.5, 210.7, 218.1, 225.7, 229.1,
+         233.6, 241.8, 250.3, 254.1)
+
+# codici DCS ufficiali (ottali)
+DCS_CODES = tuple(int(c, 8) for c in (
+    "023 025 026 031 032 036 043 047 051 053 054 065 071 072 073 074 114 115 116 122 125 131 132 134 143 145 "
+    "152 155 156 162 165 172 174 205 212 223 225 226 243 244 245 246 251 252 255 261 263 265 266 271 274 306 "
+    "311 315 325 331 332 343 346 351 356 364 365 371 411 412 413 423 431 432 445 446 452 454 455 462 464 465 "
+    "466 503 506 516 523 526 532 546 565 606 612 624 627 631 632 654 662 664 703 712 723 731 732 734 743 754"
+).split())
+
+DTMF_ROWS = (697.0, 770.0, 852.0, 941.0)
+DTMF_COLS = (1209.0, 1336.0, 1477.0, 1633.0)
+DTMF_KEYS = ("123A", "456B", "789C", "*0#D")
+
+# selettive a cinque toni: frequenza di ogni cifra (E = ripetizione della cifra precedente) e durata nominale
+_CCIR_F = {"1": 1124, "2": 1197, "3": 1275, "4": 1358, "5": 1446, "6": 1540, "7": 1640, "8": 1747, "9": 1860,
+           "0": 1981, "A": 2400, "B": 930, "C": 2247, "D": 991, "E": 2110}
+_ZVEI_D = {"1": 1060, "2": 1160, "3": 1270, "4": 1400, "5": 1530, "6": 1670, "7": 1830, "8": 2000, "9": 2200,
+           "0": 2400}
+SELCALL = (
+    ("CCIR-1", _CCIR_F, 100),
+    ("CCIR-2", _CCIR_F, 70),
+    ("ZVEI1", dict(_ZVEI_D, A=2800, B=810, C=970, D=885, E=2600, F=680), 70),
+    ("ZVEI2", dict(_ZVEI_D, A=885, B=810, C=740, D=680, E=970, F=2600), 70),
+    ("ZVEI3", {"1": 970, "2": 1060, "3": 1160, "4": 1270, "5": 1400, "6": 1530, "7": 1670, "8": 1830, "9": 2000,
+               "0": 2200, "A": 885, "E": 2400}, 70),
+    ("EEA", dict((k, v) for k, v in _CCIR_F.items() if k.isdigit() or k == "E"), 40),
+)
+
+
+def _golay(data12):
+    """Parola Golay (23,12) del DCS: 12 bit di dati in basso, 11 di controllo in alto (polinomio 0xC75)."""
+    c = data12 & 0xFFF
+    for _ in range(12):
+        if c & 1:
+            c ^= 0xC75
+        c >>= 1
+    return (data12 & 0xFFF) | (c << 12)
+
+
+def dcs_word(code):
+    """Parola di 23 bit trasmessa per un codice DCS (ottale): 9 bit del codice, «100», 11 di controllo;
+    il primo bit trasmesso è il meno significativo."""
+    return _golay(0x800 | code)
+
+
+_POP = np.array([bin(i).count("1") for i in range(1 << 12)], np.uint8)
+
+
+def _popcount(x):
+    return _POP[x & 0xFFF] + _POP[(x >> 12) & 0xFFF]
+
+
+class _DCSTable:
+    def __init__(self):
+        words, names = [], []
+        for code in DCS_CODES:
+            w = dcs_word(code)
+            words += [w, (~w) & 0x7FFFFF]
+            names += [f"{code:03o}N", f"{code:03o}I"]
+        self.words = np.array(words, np.int64)
+        self.names = names
+
+
+_DCS = _DCSTable()
+
+
+class _Hist:
+    """Vista per indice assoluto sugli ultimi blocchi DTMF."""
+    def __init__(self, lst, base):
+        self.lst, self.base = lst, base
+
+    def __getitem__(self, i):
+        return self.lst[i - self.base]
+
+
+class ToneDecoder:
+    FS = 48_000
+    CT_WIN = 1.0           # secondi analizzati per CTCSS e DCS
+    CT_HOP = 0.5
+
+    def __init__(self, fs=48_000):
+        if fs != self.FS:
+            raise ValueError("ToneDecoder lavora a 48 kS/s")
+        self.d8 = dsp.DecimatingFIR(dsp.lowpass(3400, 48_000, 95), 6, np.float32)
+        # 300 Hz con fianco ripido: resta tutta la banda della voce (serve a riconoscerla) e i subtoni spariscono
+        self.hp8 = dsp.DecimatingFIR(dsp.highpass(320, 8_000, 255), 1, np.float32)
+        self.d1 = dsp.DecimatingFIR(dsp.lowpass(300, 8_000, 255), 8, np.float32)
+        self.reset()
+
+    def reset(self):
+        """Nuova chiamata: si dimentica tutto (i filtri tengono solo pochi millisecondi di storia)."""
+        self.sub = np.zeros(0, np.float32)        # 1 kS/s
+        self.sub_new = 0
+        self.au = np.zeros(0, np.float32)         # 8 kS/s, passa-alto
+        self.t8 = 0                               # campioni a 8 kS/s già analizzati (per i tempi)
+        self.ct_last, self.ct_votes, self.ct_n = None, {}, 0
+        self.dcs_last, self.dcs_votes = None, {}
+        self.dtmf, self.dtmf_hist, self.dtmf_runinfo, self.dtmf_base = "", [], None, 0
+        self.sel_runs, self.sel_cur, self.selcalls = [], None, []
+        self.sel_bad = 0
+        self._dtmf_off = self._sel_off = 0
+
+    # --- ingresso -------------------------------------------------------------------------------------
+    def process(self, d):
+        """d: uscita del discriminatore a 48 kS/s (radianti per campione), solo a squelch aperto."""
+        hz = np.asarray(d, np.float32) * np.float32(self.FS / (2 * np.pi))
+        a8 = self.d8.process(hz)
+        self.sub = np.concatenate([self.sub, self.d1.process(a8)])[-int(1.5 * 1000):]
+        self.sub_new += len(a8) // 8
+        if self.sub_new >= self.CT_HOP * 1000 and len(self.sub) >= self.CT_WIN * 1000:
+            self.sub_new = 0
+            x = self.sub[-int(self.CT_WIN * 1000):]
+            self._ctcss(x)
+            self._dcs(x)
+        self.au = np.concatenate([self.au, self.hp8.process(a8)])
+        self._dtmf_frames()
+        self._sel_frames()
+
+    # --- CTCSS ------------------------------------------------------------------------------------------
+    def _ctcss(self, x):
+        x = x - x.mean()
+        n = 8192
+        X = np.abs(np.fft.rfft(x * np.hanning(len(x)), n)) ** 2
+        f = np.fft.rfftfreq(n, 1e-3)
+        band = (f >= 60) & (f <= 260)
+        idx = np.flatnonzero(band)
+        k = idx[np.argmax(X[idx])]
+        a, b, c = np.log(X[k - 1:k + 2] + 1e-30)
+        fk = f[k] + 0.5 * (a - c) / (a - 2 * b + c) * (f[1] - f[0])
+        near = np.abs(f - fk) < 5
+        noise = float(np.median(X[band & ~near])) + 1e-30
+        tone = None
+        self.ct_n += 1
+        # un subtono è una riga sola che porta quasi tutta l'energia sotto i 260 Hz (il picco di una sinusoide
+        # pura con questa finestra vale circa -11 dB del totale): la voce residua e le righe del DCS restano
+        # sotto -16 dB anche quando spiccano molto sul fondo
+        if 10 * np.log10(X[k] / noise) >= 20 and X[k] >= 0.035 * X[band].sum():
+            i = int(np.argmin([abs(fk - t) for t in CTCSS]))
+            gap = min(abs(CTCSS[i] - CTCSS[j]) for j in (i - 1, i + 1) if 0 <= j < len(CTCSS))
+            if abs(fk - CTCSS[i]) <= min(0.6, gap / 3):
+                tone = CTCSS[i]
+        if tone is not None and tone == self.ct_last:
+            self.ct_votes[tone] = self.ct_votes.get(tone, 0) + 1
+        self.ct_last = tone
+
+    # --- DCS --------------------------------------------------------------------------------------------
+    def _dcs(self, x):
+        lo, hi = np.percentile(x, (10, 90))
+        if hi - lo < 50:            # meno di ±25 Hz: niente dati sotto la voce
+            return
+        y = x - 0.5 * (lo + hi)
+        cs = np.concatenate([[0.0], np.cumsum(y)])
+        spb = 1000.0 / 134.4
+        nb = int((len(y) - spb) / spb) - 1
+        best = None
+        for ph in np.arange(0.0, spb, spb / 8):
+            s0 = ph + np.arange(nb) * spb + 0.2 * spb
+            s1 = s0 + 0.6 * spb
+            v = np.interp(s1, np.arange(len(cs)), cs) - np.interp(s0, np.arange(len(cs)), cs)
+            bits = (v > 0).astype(np.int64)
+            if len(bits) < 23 * 3:
+                return
+            win = np.lib.stride_tricks.sliding_window_view(bits, 23) @ (1 << np.arange(23, dtype=np.int64))
+            dist = _popcount(win[:, None] ^ _DCS.words[None, :])
+            hit = dist <= 1
+            for j in np.flatnonzero(hit.any(axis=0)):
+                pos = np.flatnonzero(hit[:, j])
+                # stesso codice a distanza di 23 bit esatti: la parola si ripete, il rumore no
+                m = max(int(np.sum((pos - p) % 23 == 0)) for p in pos)
+                # a parità di conferme il nome «normale»: 023N e 047I sono lo stesso segnale
+                key = (m, _DCS.names[j].endswith("N"))
+                if m >= 3 and (best is None or key > best[0]):
+                    best = (key, _DCS.names[j])
+        code = best[1] if best else None
+        if code is not None and code == self.dcs_last:
+            self.dcs_votes[code] = self.dcs_votes.get(code, 0) + 1
+        self.dcs_last = code
+
+    # --- DTMF -------------------------------------------------------------------------------------------
+    _N = 205
+    _HOP = 102
+    _fr = np.array(DTMF_ROWS + DTMF_COLS)
+    # tre frequenze per tono (nominale e ±1,5%): un tono fuori di poco non perde energia tra un filtro e l'altro
+    _fq = (_fr[None, :] * np.array([0.985, 1.0, 1.015])[:, None]).ravel()
+    _basis = np.exp(-2j * np.pi * _fq[:, None] * np.arange(205)[None, :] / 8000.0)
+
+    def _dtmf_frames(self):
+        N, H = self._N, self._HOP
+        while len(self.au) - self._dtmf_pos() >= N:
+            p = self._dtmf_pos()
+            blk = self.au[p:p + N].astype(np.float64)
+            self._dtmf_off = p + H
+            e = float(np.dot(blk, blk))
+            key = None
+            if e > N * 50.0 ** 2:      # almeno 50 Hz di deviazione efficace
+                p3 = (np.abs(self._basis @ blk) ** 2 * (2.0 / N) / e).reshape(3, 8)
+                best = np.argmax(p3, axis=0)            # quale delle tre frequenze di ogni tono
+                pw = p3.max(axis=0)
+                r, c = int(np.argmax(pw[:4])), int(np.argmax(pw[4:]))
+                pr, pc = pw[r], pw[4 + c]
+                others_r = np.delete(pw[:4], r).max()
+                others_c = np.delete(pw[4:], c).max()
+                if (pr + pc >= 0.65 and 0.12 <= pr / pc <= 6.3 and pr >= 6 * others_r and pc >= 6 * others_c
+                        and self._dtmf_exact(blk, r, best[r]) and self._dtmf_exact(blk, 4 + c, best[4 + c])):
+                    key = DTMF_KEYS[r][c]
+            self._dtmf_key(key, e)
+        self._trim()
+
+    def _dtmf_exact(self, blk, i, j):
+        """Il tono è proprio quello (entro il 2%, il DTMF ammette l'1,5%)? Lo dice lo sfasamento tra le due
+        metà del blocco, misurato sul filtro più vicino: una formante della voce o un'armonica capitata vicino
+        di solito è più lontana."""
+        b = self._basis[j * 8 + i]
+        h = len(blk) // 2
+        g1 = np.dot(b[:h], blk[:h])
+        g2 = np.dot(b[h:2 * h], blk[h:2 * h])
+        f = self._fq[j * 8 + i] + np.angle(g2 * np.conj(g1)) / (2 * np.pi * h) * 8000.0
+        return abs(f - self._fr[i]) <= 0.02 * self._fr[i]
+
+    def _dtmf_pos(self):
+        return getattr(self, "_dtmf_off", 0)
+
+    def _dtmf_key(self, key, e=0.0):
+        """Una cifra vale se si vede in almeno due blocchi di fila (38 ms) ed è isolata: prima e dopo, a un
+        blocco di distanza, c'è silenzio, un'altra cifra o l'inizio della chiamata. Una formante della voce che
+        per un attimo somiglia a una coppia DTMF ha invece voce attorno."""
+        h = self.dtmf_hist
+        h.append((key, e))
+        if len(h) > 12:             # bastano gli ultimi blocchi: gli indici restano quelli della chiamata
+            del h[0]
+            self.dtmf_base += 1
+        n = self.dtmf_base + len(h) - 1
+        h = _Hist(h, self.dtmf_base)
+        run = self.dtmf_runinfo
+        if run is not None and run["end"] is None and key != run["key"]:
+            run["end"] = n                              # primo blocco dopo la cifra
+        if run is not None and run["end"] is not None and n >= run["end"] + 2:
+            # entro due blocchi (25 ms) dalla fine: un blocco di silenzio o la cifra seguente
+            after = [h[i] for i in range(run["end"], run["end"] + 3)]
+            quiet_after = any(k not in (None, run["key"]) or ee < 0.4 * run["e"] for k, ee in after)
+            if run["quiet_before"] and quiet_after and len(self.dtmf) < 40:
+                self.dtmf += run["key"]
+            self.dtmf_runinfo = run = None
+        if key is not None and (run is None) and n >= 1 and h[n - 1][0] == key:
+            i0 = n - 1                                  # due blocchi uguali: inizia una cifra
+            if i0 >= 2 and h[i0 - 1][0] == key:
+                return                                  # è il seguito di una cifra già considerata
+            ek = 0.5 * (h[i0][1] + h[n][1])
+            before = [h[i] for i in range(max(self.dtmf_base, i0 - 3), i0)]
+            qb = len(before) < 3 or any(k not in (None, key) or ee < 0.4 * ek for k, ee in before)
+            self.dtmf_runinfo = {"key": key, "e": ek, "quiet_before": qb, "end": None}
+
+    # --- selettive --------------------------------------------------------------------------------------
+    _W = 160            # 20 ms
+    _SH = 40            # 5 ms
+    _NF = 1024
+
+    def _sel_frames(self):
+        W, S = self._W, self._SH
+        p0 = getattr(self, "_sel_off", 0)
+        n = (len(self.au) - p0 - W) // S + 1
+        if n <= 0:
+            return
+        fr = np.lib.stride_tricks.sliding_window_view(self.au[p0:p0 + (n - 1) * S + W], W)[::S]
+        self._sel_off = p0 + n * S
+        X = np.abs(np.fft.rfft(fr * np.hanning(W), self._NF, axis=1)) ** 2
+        f = np.fft.rfftfreq(self._NF, 1 / 8000.0)
+        band = (f >= 600) & (f <= 3000)
+        wide = (f >= 300) & (f <= 3400)
+        idx = np.flatnonzero(band)
+        lvl = np.sqrt(np.mean(fr * fr, axis=1))
+        for i in range(n):
+            k = idx[np.argmax(X[i, idx])]
+            tot = X[i, wide].sum() + 1e-30
+            pk = X[i, max(0, k - 13):k + 14].sum()       # lobo principale della finestra di 20 ms: ±100 Hz
+            freq = None
+            if lvl[i] > 50.0 and pk / tot >= 0.8:
+                a, b, c = np.log(X[i, k - 1:k + 2] + 1e-30)
+                freq = f[k] + 0.5 * (a - c) / (a - 2 * b + c) * (f[1] - f[0])
+            self._sel_step(freq)
+        self._trim()
+
+    def _sel_step(self, freq):
+        t = self.t8
+        self.t8 += self._SH
+        cur = self.sel_cur
+        if freq is not None and cur is not None and abs(freq - cur["f"]) <= 0.015 * cur["f"]:
+            cur["n"] += 1
+            cur["f"] += (freq - cur["f"]) / cur["n"]
+            self.sel_bad = 0
+            return
+        if cur is not None:
+            self._sel_close(cur)
+            self.sel_cur = None
+        if freq is not None:
+            self.sel_cur = {"f": freq, "n": 1, "t": t}
+            self.sel_bad = 0
+        else:
+            self.sel_bad += 1
+            if self.sel_bad * self._SH > 0.030 * 8000:
+                self._sel_flush()
+
+    def _sel_close(self, run):
+        # durata: le finestre a cavallo di due toni vicini sembrano ancora pure, la metà della finestra compensa
+        dur = ((run["n"] - 1) * self._SH + self._W / 2) / 8.0      # ms
+        if dur < 25:
+            return              # passaggio tra due toni (o un fischio): non chiude la sequenza
+        if dur <= 150:
+            if self.sel_runs:
+                last = self.sel_runs[-1]
+                gap = (run["t"] - last["end"]) / 8.0
+                if gap <= 25 and abs(run["f"] - last["f"]) <= 0.015 * last["f"]:
+                    # stesso tono spezzato da un buco (evanescenza, scatto del rumore): nelle selettive due
+                    # toni uguali di fila non ci sono mai (si usa la ripetizione), quindi è uno solo
+                    end = run["t"] + (run["n"] - 1) * self._SH + self._W // 2
+                    last["f"] = (last["f"] * last["n"] + run["f"] * run["n"]) / (last["n"] + run["n"])
+                    last["n"] += run["n"]
+                    last["dur"] = (end - last["t"]) / 8.0
+                    last["end"] = end
+                    if last["dur"] > 150:
+                        self._sel_flush()
+                    return
+                if gap > 30:
+                    self._sel_flush()
+            run["dur"] = dur
+            run["end"] = run["t"] + (run["n"] - 1) * self._SH + self._W // 2
+            self.sel_runs.append(run)
+        else:
+            self._sel_flush()
+
+    def _sel_flush(self):
+        runs, self.sel_runs = self.sel_runs, []
+        # almeno cinque toni (il formato di gran lunga più usato): una sequenza a cui un'evanescenza ha
+        # mangiato il primo o l'ultimo tono non diventa un numero sbagliato
+        if len(runs) < 5:
+            return
+        durs = np.array([r["dur"] for r in runs[1:]])       # il primo tono può essere più lungo
+        med = float(np.median(durs))
+        if np.any(np.abs(durs - med) > 0.3 * med + 8):
+            return
+        best = None
+        for name, table, nominal in SELCALL:
+            if not (0.6 * nominal <= med <= 1.4 * nominal):
+                continue
+            digits, err = [], 0.0
+            for r in runs:
+                d, ft = min(table.items(), key=lambda kv: abs(kv[1] - r["f"]))
+                e = abs(ft - r["f"]) / ft
+                if e > 0.02:
+                    break
+                digits.append(d)
+                err += e
+            else:
+                # a parità di frequenze vince la tabella che legge tutto come cifre (E è la ripetizione)
+                letters = sum(1 for i, d in enumerate(digits) if not d.isdigit() and (d != "E" or i == 0))
+                score = letters + (err / len(runs)) + abs(med - nominal) / nominal * 0.01
+                if best is None or score < best[0]:
+                    best = (score, name, digits)
+        if best is None:
+            return
+        out = []
+        for d in best[2]:
+            out.append(out[-1] if d == "E" and out else d)
+        name = best[1]
+        if name == "ZVEI1" and "E" not in best[2] and all(d.isdigit() for d in best[2]):
+            name = "ZVEI"           # senza il tono di ripetizione ZVEI1 e ZVEI2 non si distinguono
+        txt = f"{name} {''.join(out)}"
+        if txt not in self.selcalls and len(self.selcalls) < 6:
+            self.selcalls.append(txt)
+
+    def _trim(self):
+        """Tiene nel buffer a 8 kS/s solo ciò che serve ancora a DTMF e selettive."""
+        keep = min(self._dtmf_pos(), getattr(self, "_sel_off", 0))
+        if keep > 4096:
+            self.au = self.au[keep:]
+            self._dtmf_off = self._dtmf_pos() - keep
+            self._sel_off = getattr(self, "_sel_off", 0) - keep
+
+    # --- risultati --------------------------------------------------------------------------------------
+    def finish(self):
+        """Chiude le selettive in corso (fine della chiamata)."""
+        if self.sel_cur is not None:
+            self._sel_close(self.sel_cur)
+            self.sel_cur = None
+        self._sel_flush()
+
+    def result(self):
+        out = {}
+        if self.dcs_votes:
+            out["dcs"] = max(self.dcs_votes, key=self.dcs_votes.get)
+        elif self.ct_votes:
+            # il subtono c'è per tutta la trasmissione: deve confermarlo almeno metà delle analisi, e almeno
+            # tre di fila (un secondo e mezzo); un suono musicale che passa dal microfono dura meno
+            t = max(self.ct_votes, key=self.ct_votes.get)
+            if self.ct_votes[t] >= max(2, 0.5 * (self.ct_n - 1)):
+                out["ctcss"] = f"{t:.1f}"
+        if self.dtmf:
+            out["dtmf"] = self.dtmf
+        if self.selcalls:
+            out["selcall"] = list(self.selcalls)
+        return out
+
+    def text(self):
+        r = self.result()
+        p = []
+        if "ctcss" in r:
+            p.append(f"CTCSS {r['ctcss']}")
+        if "dcs" in r:
+            p.append(f"DCS {r['dcs']}")
+        for s in r.get("selcall", []):
+            p.append(s)
+        if "dtmf" in r:
+            p.append(f"DTMF {r['dtmf']}")
+        return " · ".join(p)
+__SPECTRA_FINE_FILE__
+
 cat > rtlrx/app.py <<'__SPECTRA_FINE_FILE__'
 """Server web (aiohttp): API REST, WebSocket per stato e audio, file statici."""
 import argparse
@@ -11289,7 +11776,7 @@ def make_app(data_dir, sim=False, usb_mount=USB_MOUNT, check_mount=True):
             clean = {}
             for k, v in body.items():
                 if k in ("autoscan", "enabled", "fm", "dmr_inverted", "learn_modes", "downlink_only", "autostart", "auto",
-                         "auto_squelch", "afc", "bias_tee", "imd_check", "learn_threshold", "auto_spurs", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
+                         "auto_squelch", "afc", "tones", "bias_tee", "imd_check", "learn_threshold", "auto_spurs", "level_calibrated", "priority", "priority_in_hold", "skip_memories", "digital_only"):
                     clean[k] = bool(v)
                 elif k == "freqs":
                     fl = [round(float(x), 4) for x in v][:8]
@@ -12806,7 +13293,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.34</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.35</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -13444,6 +13931,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
     <label>Guadagno audio FM<input name="listen.audio_gain" type="number" step="0.1"></label>
     <label class="check" title="Nei modi digitali misura di quanto il segnale è fuori centro e lo ricentra da solo: utile con le chiavette senza TCXO"><input type="checkbox" name="listen.afc"> AFC: ricentra la frequenza nei modi digitali</label>
     <label>Correzione AFC massima (kHz)<input name="listen.afc_max_khz" type="number" step="0.5" min="1" max="12"></label>
+    <label class="check" title="Nelle chiamate FM riconosce il subtono CTCSS o il codice DCS, le cifre DTMF e le chiamate selettive a cinque toni (CCIR, ZVEI, EEA) e le scrive nel registro"><input type="checkbox" name="listen.tones"> Riconosci toni e selettive nelle chiamate FM</label>
     <h3 class="wide">Decoder DMR</h3>
     <label title="dsd-fme decodifica tutti i modi digitali. digiham è il decoder DMR di OpenWebRX: se scelto, si usa per DMR e DMR diretto; gli altri modi e l'AUTO restano a dsd-fme">Decoder per il DMR<select name="decoder.engine"><option value="dsd-fme">dsd-fme</option><option value="digiham">digiham (OpenWebRX)</option></select></label>
     <p class="wide muted" id="dhState"></p>
@@ -13644,6 +14132,7 @@ pre#decLog { background: #080a0b; border: 1px solid var(--line); border-radius: 
 .callrow .tg { color: var(--amber); }
 .callrow .who { color: var(--fg); }
 .callrow .enc { background: #5a2222; color: #fdd; border-radius: 4px; padding: 0 6px; }
+.callrow .tones, .tones { color: var(--blue); }
 .callrow.ign { opacity: .5; text-decoration: line-through; }
 audio.mini { height: 28px; width: 210px; vertical-align: middle; }
 
@@ -14102,6 +14591,7 @@ function callText(c) {
   if (c.tg) p.push(`TG ${c.tg}${c.tg_name ? ' ' + c.tg_name : ''}`);
   if (c.who) p.push(c.who + (c.src && !String(c.who).includes(c.src) ? ` [${c.src}]` : ''));
   else if (c.src) p.push(`ID ${c.src}`);
+  if (c.tones) p.push(c.tones);
   return p.join('  ·  ');
 }
 let cwCut = 0;      // il testo prima di questo punto è stato cancellato con ✕
@@ -14123,7 +14613,7 @@ function renderCw(s) {
 $('#btnCwClear').onclick = () => { cwCut = +($('#dCw').dataset.len || 0); $('#cwText').innerHTML = '<span>…</span>'; };
 let lastCallsKey = '';
 function renderCalls(calls) {
-  const key = JSON.stringify(calls.map(c => [c.slot, c.tg, c.src, c.who, c.enc, c.ignore, Math.floor(c.dur)]));
+  const key = JSON.stringify(calls.map(c => [c.slot, c.tg, c.src, c.who, c.enc, c.ignore, c.tones, Math.floor(c.dur)]));
   if (key === lastCallsKey) return; lastCallsKey = key;
   $('#dCalls').innerHTML = calls.map(c => `<div class="callrow${c.ignore ? ' ign' : ''}">
     ${c.slot === '1' || c.slot === '2' ? `<span class="slot">${slotLabel(c)}</span>` : ''}
@@ -14131,6 +14621,7 @@ function renderCalls(calls) {
     ${c.tg ? `<span class="tg">TG ${esc(c.tg)}${c.tg_name ? ' · ' + esc(c.tg_name) : ''}</span>` : ''}
     ${c.who ? `<span class="who">${esc(c.who)}</span>` : (c.src ? `<span class="who">ID ${esc(c.src)}</span>` : '')}
     ${c.enc ? '<span class="enc">CIFRATA</span>' : ''}
+    ${c.tones ? `<span class="tones">${esc(c.tones)}</span>` : ''}
     <span class="muted">${Math.floor(c.dur)} s</span></div>`).join('');
 }
 const liveCalls = [];
@@ -14723,7 +15214,8 @@ function whoText(r) {
   const one = c => {
     const tg = c.tg ? `TG ${esc(c.tg)}${c.tg_name ? ' ' + esc(c.tg_name) : ''}` : '';
     const who = c.who || c.callsign || c.call || (c.src ? 'ID ' + c.src : '');
-    return [esc(who), tg].filter(Boolean).join(' · ') + (c.enc ? ' <span class="muted">cifrata</span>' : '');
+    const tn = c.tones ? `<span class="tones">${esc(c.tones)}</span>` : '';
+    return [esc(who), tg, tn].filter(Boolean).join(' · ') + (c.enc ? ' <span class="muted">cifrata</span>' : '');
   };
   const list = (r.calls && r.calls.length ? r.calls : (r.info && (r.info.tg || r.info.src || r.info.call) ? [r.info] : []))
     .map(one).filter(Boolean);
@@ -16125,6 +16617,7 @@ Modi:
        SPECTRA_DMR_SAMPLE; senza, le prove DMR si saltano.
   fm   FM a banda stretta con un tono di 1 kHz a 1,5 kHz di deviazione: SINAD dell'audio (dB).
   cw   telegrafia a 18 parole al minuto: caratteri decodificati correttamente (%).
+  toni CTCSS, DCS, DTMF e selettive (CCIR-1, ZVEI1, EEA) in una chiamata FM: frazione riconosciuta.
 Condizioni: rumore (CNR, potenza della portante sul rumore in 12,5 kHz), scostamento di frequenza, orologio di
 campionamento sbagliato, evanescenza da mezzo mobile, rumore di fase, canale accanto più forte, segnale forte
 lontano.
@@ -16133,7 +16626,7 @@ Uso:
   python3 tests/sens/sens.py                    livello rapido, confronto con baseline.json
   python3 tests/sens/sens.py --tier full        tutte le prove
   python3 tests/sens/sens.py --update           riscrive i valori di riferimento (dopo un miglioramento voluto)
-  python3 tests/sens/sens.py --only dmr         solo un modo (dmr, fm, cw)
+  python3 tests/sens/sens.py --only dmr         solo un modo (dmr, fm, cw, toni)
 """
 
 import argparse
@@ -16151,14 +16644,14 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..", "..")))
-from rtlrx import dsp, engine  # noqa: E402
+from rtlrx import dsp, engine, tones  # noqa: E402
 
 OFF = 60_000                    # in ascolto il ricevitore è sintonizzato 60 kHz sopra il canale
 FREQ = 433_000_000              # frequenza di riferimento per gli scostamenti in ppm
 DMR_HZ_PER_UNIT = 1944.0 / 12500.0
 CHAINS = {"rtl": (960_000, 8), "airspy": (3_000_000, 12)}
 CW_TEXT = "VVV DE IW0XXX TEST "
-TOL = {"dmr": 0.05, "fm": 1.5, "cw": 0.10}      # peggioramento tollerato: 5 punti, 1,5 dB, 10 punti
+TOL = {"dmr": 0.05, "fm": 1.5, "cw": 0.10, "toni": 0.10}   # peggioramento tollerato: punti, dB, punti, punti
 
 
 # --- generazione ------------------------------------------------------------------------------------
@@ -16244,7 +16737,7 @@ class _Cfg:
         return {"afc": True, "afc_max_khz": 7.5}
 
 
-def chain_run(iq, fs, mode, bw=12_500, sq_db=8.0):
+def chain_run(iq, fs, mode, bw=12_500, sq_db=8.0, on_demod=None):
     """Blocco per blocco come Engine._listen_step. Restituisce (pcm per dsd-fme, audio a 16 kHz, testo CW)."""
     eng = engine.Engine.__new__(engine.Engine)
     eng.listen_fs = fs
@@ -16285,6 +16778,8 @@ def chain_run(iq, fs, mode, bw=12_500, sq_db=8.0):
                 c.cw.process(y, tone)
                 c.morse.process(c.cw.z, gate=is_open)
             else:
+                if on_demod is not None:
+                    on_demod(d)
                 pcm.append(dsp.to_dsd_pcm(d))
                 audio.append(c.hp.process(c.aud.process(d)))
             t += dt
@@ -16395,16 +16890,19 @@ def scenarios(tier):
                ("adj20", dict(cnr=15, adj=[(12_500, 20)]))],
         "cw": [("cnr0", dict(cnr=0)), ("cnr-8", dict(cnr=-8)), ("cnr-10", dict(cnr=-10)), ("cnr-12", dict(cnr=-12)),
                ("cfo2ppm", dict(cnr=-5, cfo=ppm2)), ("qsb", dict(cnr=0, fd=0.5))],
+        "toni": [("cnr20", dict(cnr=20)), ("cnr10", dict(cnr=10)), ("cnr7", dict(cnr=7))],
     }
     if tier == "quick":
         return {"rtl": quick, "airspy": {"dmr": [("cnr8", dict(cnr=8)), ("cnr6", dict(cnr=6))], "fm": [("cnr8", dict(cnr=8))],
-                                         "cw": [("cnr-10", dict(cnr=-10))]}}
+                                         "cw": [("cnr-10", dict(cnr=-10))], "toni": [("cnr10", dict(cnr=10))]}}
     full = {m: list(v) for m, v in quick.items()}
     full["dmr"] += [("cnr4", dict(cnr=4)), ("cfo5khz", dict(cnr=20, cfo=5000)),
                     ("adj10", dict(cnr=20, adj=[(12_500, 10)])), ("fading100", dict(cnr=20, fd=100)),
                     ("blocker40", dict(cnr=15, blocker=(300_000, 40)))]
     full["fm"] += [("cnr3", dict(cnr=3)), ("cfo20ppm", dict(cnr=15, cfo=ppm20)), ("sro50ppm", dict(cnr=12, sro=50e-6)), ("phasenoise", dict(cnr=15, pn_hz=30)),
                    ("blocker50", dict(cnr=12, blocker=(300_000, 50)))]
+    full["toni"] += [("cnr5", dict(cnr=5)), ("cfo2ppm", dict(cnr=12, cfo=ppm2)), ("fading", dict(cnr=15, fd=40)),
+                     ("adj20", dict(cnr=12, adj=[(12_500, 20)]))]
     full["cw"] += [("cnr-14", dict(cnr=-14)), ("cfo20ppm", dict(cnr=-5, cfo=ppm20)),
                    ("phasenoise", dict(cnr=-5, pn_hz=10)), ("adj20", dict(cnr=-5, adj=[(1_000, 20)]))]
     return {"rtl": full, "airspy": full}
@@ -16428,10 +16926,61 @@ def run_point(chain, mode, cond, dmr_path):
         iq = make(fs, bits, dev, **cond)
         _, audio, _ = chain_run(iq, fs, "FM")
         return {"sinad": round(sinad(audio), 1)}
+    if mode == "toni":
+        return {"riconosciuti": tone_score(fs, bits, cond)}
     env = cw_envelope(reps=4)
     iq = make(fs, bits, None, carrier_amp=env, **cond)
     _, _, text = chain_run(iq, fs, "CW")
     return {"chars": round(cw_accuracy(text, 4), 3), "text": text[-60:]}
+
+
+def _tone_signal():
+    """Una trasmissione con tutto: CTCSS, poi DCS, poi DTMF e tre selettive, separati da pause di portante."""
+    fs = 48_000
+    t = lambda sec: np.arange(int(sec * fs)) / fs
+    parts = []
+    parts.append(("ctcss", 350.0 * np.sin(2 * np.pi * 123.0 * t(4.0))))
+    w = tones.dcs_word(0o244)
+    bits = np.array([(w >> i) & 1 for i in range(23)]) * 2 - 1.0
+    tt = t(4.0) * 134.4
+    parts.append(("dcs", np.convolve(bits[tt.astype(int) % 23], dsp.lowpass(250, fs, 401), "same") * 450.0))
+    dt = []
+    for k in "0123456789*#":
+        r = next(i for i, row in enumerate(tones.DTMF_KEYS) if k in row)
+        c = tones.DTMF_KEYS[r].index(k)
+        dt += [750.0 * (np.sin(2 * np.pi * tones.DTMF_ROWS[r] * t(0.06)) + np.sin(2 * np.pi * tones.DTMF_COLS[c] * t(0.06))),
+               np.zeros(int(0.06 * fs))]
+    parts.append(("dtmf", np.concatenate(dt)))
+    for std, digits in (("CCIR-1", "12345"), ("ZVEI1", "12234"), ("EEA", "24680")):
+        name, table, ms = next(x for x in tones.SELCALL if x[0] == std)
+        seq, prev = [], None
+        for d in digits:
+            seq.append("E" if d == prev else d)
+            prev = None if d == prev else d
+        f = np.concatenate([np.full(int(ms / 1000 * fs), float(table[d])) for d in seq])
+        parts.append((f"sel:{std} {digits}", 2000.0 * np.sin(2 * np.pi * np.cumsum(f) / fs)))
+    return parts
+
+
+def tone_score(fs, bits, cond):
+    """Ogni parte è una chiamata a sé (il decoder si azzera tra una chiamata e l'altra, come nel motore)."""
+    score = []
+    for kind, dev in _tone_signal():
+        pad = np.zeros(int(0.3 * 48_000))
+        td = tones.ToneDecoder()
+        chain_run(make(fs, bits, np.concatenate([pad, dev, pad]), **cond), fs, "FM", on_demod=td.process)
+        td.finish()
+        r = td.result()
+        if kind == "ctcss":
+            score.append(float(r.get("ctcss") == "123.0"))
+        elif kind == "dcs":
+            score.append(float(r.get("dcs") == "244N"))
+        elif kind == "dtmf":
+            got, exp = r.get("dtmf", ""), "0123456789*#"
+            score.append(sum(a == b for a, b in zip(got, exp)) / len(exp) if len(got) <= len(exp) + 2 else 0.0)
+        else:
+            score.append(float(kind[4:] in r.get("selcall", [])))
+    return round(float(np.mean(score)), 3)
 
 
 REF = {}
@@ -16457,7 +17006,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tier", choices=("quick", "full"), default="quick")
     ap.add_argument("--update", action="store_true", help="riscrive i valori di riferimento")
-    ap.add_argument("--only", choices=("dmr", "fm", "cw"))
+    ap.add_argument("--only", choices=("dmr", "fm", "cw", "toni"))
     ap.add_argument("--chain", choices=tuple(CHAINS))
     ap.add_argument("--dmr", default=os.environ.get("SPECTRA_DMR_SAMPLE", ""), help="campione DMR (int16, 48 kHz)")
     ap.add_argument("--baseline", default=os.path.join(HERE, "baseline.json"))
@@ -16655,6 +17204,27 @@ cat > tests/sens/baseline.json <<'__SPECTRA_FINE_FILE__'
   "airspy/fm/sro50ppm": {
    "sinad": 19.5
   },
+  "airspy/toni/adj20": {
+   "riconosciuti": 1.0
+  },
+  "airspy/toni/cfo2ppm": {
+   "riconosciuti": 1.0
+  },
+  "airspy/toni/cnr10": {
+   "riconosciuti": 1.0
+  },
+  "airspy/toni/cnr20": {
+   "riconosciuti": 1.0
+  },
+  "airspy/toni/cnr5": {
+   "riconosciuti": 0.833
+  },
+  "airspy/toni/cnr7": {
+   "riconosciuti": 0.931
+  },
+  "airspy/toni/fading": {
+   "riconosciuti": 0.917
+  },
   "rtl/cw/adj20": {
    "chars": 0.982
   },
@@ -16788,6 +17358,27 @@ cat > tests/sens/baseline.json <<'__SPECTRA_FINE_FILE__'
   },
   "rtl/fm/sro50ppm": {
    "sinad": 19.5
+  },
+  "rtl/toni/adj20": {
+   "riconosciuti": 1.0
+  },
+  "rtl/toni/cfo2ppm": {
+   "riconosciuti": 1.0
+  },
+  "rtl/toni/cnr10": {
+   "riconosciuti": 1.0
+  },
+  "rtl/toni/cnr20": {
+   "riconosciuti": 1.0
+  },
+  "rtl/toni/cnr5": {
+   "riconosciuti": 0.667
+  },
+  "rtl/toni/cnr7": {
+   "riconosciuti": 1.0
+  },
+  "rtl/toni/fading": {
+   "riconosciuti": 0.833
   }
  }
 }
@@ -16807,10 +17398,11 @@ Non serve la chiavetta: i segnali sono generati al computer e passano nella stes
 | DMR | registrazione vera del discriminatore (vedi sotto) | trame voce decodificate da dsd-fme con il codice colore giusto, e trame consegnate da digiham, rispetto al campione pulito (media di tre realizzazioni del rumore) |
 | FM | tono di 1 kHz con 1,5 kHz di deviazione | SINAD dell'audio in dB |
 | CW | «VVV DE IW0XXX TEST» a 18 parole al minuto | caratteri giusti, esclusa la prima ripetizione |
+| Toni | CTCSS 123,0 Hz, DCS 244, dodici cifre DTMF da 60 ms, selettive CCIR-1, ZVEI1 ed EEA | frazione riconosciuta esattamente (per il DTMF, cifre giuste al loro posto) |
 
 Condizioni: rumore (CNR, potenza della portante sul rumore misurato in 12,5 kHz), scostamento di frequenza (2 e 20 ppm a 433 MHz, 5 kHz), orologio di campionamento del trasmettitore sbagliato di 50 ppm, evanescenza da mezzo mobile (Rayleigh, 40 e 100 Hz di Doppler) e QSB lento per il CW, rumore di fase, canale accanto 10 e 20 dB più forte, segnale forte a 300 kHz (40 e 50 dB sopra).
 
-Tolleranze: 5 punti percentuali per il DMR, 1,5 dB di SINAD per l'FM, 10 punti per il CW. Le prove sono deterministiche: a codice invariato i numeri escono identici.
+Tolleranze: 5 punti percentuali per il DMR, 1,5 dB di SINAD per l'FM, 10 punti per il CW e per i toni. Le prove sono deterministiche: a codice invariato i numeri escono identici.
 
 ## Uso
 
@@ -16818,7 +17410,7 @@ Tolleranze: 5 punti percentuali per il DMR, 1,5 dB di SINAD per l'FM, 10 punti p
 cd ~/spectra
 venv/bin/python tests/sens/sens.py                  # livello rapido, circa 3 minuti
 venv/bin/python tests/sens/sens.py --tier full      # tutte le prove, circa 15 minuti
-venv/bin/python tests/sens/sens.py --only fm        # solo un modo: dmr, fm, cw
+venv/bin/python tests/sens/sens.py --only fm        # solo un modo: dmr, fm, cw, toni
 venv/bin/python tests/sens/sens.py --chain airspy   # solo una catena: rtl, airspy
 venv/bin/python tests/sens/sens.py --update         # riscrive i valori di riferimento
 ```

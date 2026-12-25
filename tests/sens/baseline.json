@@ -135,6 +135,27 @@
   "airspy/fm/sro50ppm": {
    "sinad": 19.5
   },
+  "airspy/toni/adj20": {
+   "riconosciuti": 1.0
+  },
+  "airspy/toni/cfo2ppm": {
+   "riconosciuti": 1.0
+  },
+  "airspy/toni/cnr10": {
+   "riconosciuti": 1.0
+  },
+  "airspy/toni/cnr20": {
+   "riconosciuti": 1.0
+  },
+  "airspy/toni/cnr5": {
+   "riconosciuti": 0.833
+  },
+  "airspy/toni/cnr7": {
+   "riconosciuti": 0.931
+  },
+  "airspy/toni/fading": {
+   "riconosciuti": 0.917
+  },
   "rtl/cw/adj20": {
    "chars": 0.982
   },
@@ -268,6 +289,27 @@
   },
   "rtl/fm/sro50ppm": {
    "sinad": 19.5
+  },
+  "rtl/toni/adj20": {
+   "riconosciuti": 1.0
+  },
+  "rtl/toni/cfo2ppm": {
+   "riconosciuti": 1.0
+  },
+  "rtl/toni/cnr10": {
+   "riconosciuti": 1.0
+  },
+  "rtl/toni/cnr20": {
+   "riconosciuti": 1.0
+  },
+  "rtl/toni/cnr5": {
+   "riconosciuti": 0.667
+  },
+  "rtl/toni/cnr7": {
+   "riconosciuti": 1.0
+  },
+  "rtl/toni/fading": {
+   "riconosciuti": 0.833
   }
  }
 }

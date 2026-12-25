@@ -103,6 +103,7 @@ pre#decLog { background: #080a0b; border: 1px solid var(--line); border-radius: 
 .callrow .tg { color: var(--amber); }
 .callrow .who { color: var(--fg); }
 .callrow .enc { background: #5a2222; color: #fdd; border-radius: 4px; padding: 0 6px; }
+.callrow .tones, .tones { color: var(--blue); }
 .callrow.ign { opacity: .5; text-decoration: line-through; }
 audio.mini { height: 28px; width: 210px; vertical-align: middle; }
 

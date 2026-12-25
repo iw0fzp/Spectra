@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS calls (
     who TEXT,
     tg_name TEXT,
     enc INTEGER DEFAULT 0,
-    audio TEXT
+    audio TEXT,
+    tones TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_calls_start ON calls(start_ts);
 CREATE INDEX IF NOT EXISTS idx_calls_session ON calls(session_id);
@@ -59,7 +60,7 @@ CREATE INDEX IF NOT EXISTS idx_acars_tail ON acars(tail);
 ACARS_COLS = ("ts", "freq", "channel", "level", "error", "mode", "label", "block_id", "ack",
               "tail", "flight", "msgno", "sublabel", "text", "raw")
 CALL_COLS = ("session_id", "freq", "start_ts", "end_ts", "mode", "slot", "tg", "src",
-             "callsign", "who", "tg_name", "enc", "audio")
+             "callsign", "who", "tg_name", "enc", "audio", "tones")
 
 
 class Store:
@@ -75,6 +76,9 @@ class Store:
         self.db.execute("PRAGMA wal_autocheckpoint=4000")   # checkpoint ogni ~16 MB invece di ~4 MB
         self.db.executescript(SCHEMA)
         self.db.executescript(ACARS_SCHEMA)
+        # registri creati prima della 7.35: manca la colonna dei toni (CTCSS, DCS, DTMF, selettive)
+        if "tones" not in [r[1] for r in self.db.execute("PRAGMA table_info(calls)")]:
+            self.db.execute("ALTER TABLE calls ADD COLUMN tones TEXT")
         self.db.commit()
         self.lock = threading.Lock()
         self.open = {}          # freq -> dati della sessione aperta
@@ -181,8 +185,8 @@ class Store:
             like = f"%{q}%"
             w.append("(printf('%.5f', freq / 1e6) LIKE ? OR info LIKE ? OR mode LIKE ? OR id IN ("
                      "SELECT session_id FROM calls WHERE tg LIKE ? OR src LIKE ? OR callsign LIKE ?"
-                     " OR who LIKE ? OR tg_name LIKE ?))")
-            a += [like] * 8
+                     " OR who LIKE ? OR tg_name LIKE ? OR tones LIKE ?))")
+            a += [like] * 9
         if bank:
             w.append("bank=?"); a.append(bank)
         if freq:
@@ -214,15 +218,15 @@ class Store:
             calls = {}
             if ids:
                 for c in self.db.execute(
-                        f"SELECT session_id, tg, tg_name, src, callsign, who, slot, enc FROM calls"
+                        f"SELECT session_id, tg, tg_name, src, callsign, who, slot, enc, tones FROM calls"
                         f" WHERE session_id IN ({','.join('?' * len(ids))}) ORDER BY start_ts", ids):
                     calls.setdefault(c["session_id"], []).append(dict(c))
             for d in items:
                 seen, out = set(), []
                 for c in calls.get(d["id"], []):
-                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"]):
-                        continue            # chiamate FM/AM: niente da mostrare
-                    key = (c["tg"], c["src"], c["callsign"])
+                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"] or c["tones"]):
+                        continue            # chiamate FM/AM senza toni: niente da mostrare
+                    key = (c["tg"], c["src"], c["callsign"], c["tones"])
                     if key not in seen:
                         seen.add(key)
                         out.append({k: v for k, v in c.items() if k != "session_id" and v not in (None, "", 0)})
@@ -250,16 +254,18 @@ class Store:
                 freqs = [d["freq"] for d in items]
                 calls = {}
                 for c in self.db.execute(
-                        f"""SELECT s.freq AS freq, c.tg, c.tg_name, c.src, c.callsign, c.who, c.slot, c.enc
+                        f"""SELECT s.freq AS freq, c.tg, c.tg_name, c.src, c.callsign, c.who, c.slot, c.enc,
+                                   c.tones
                             FROM calls c JOIN sessions s ON s.id = c.session_id
                             WHERE c.session_id IN (SELECT id FROM sessions{where})
                               AND s.freq IN ({','.join('?' * len(freqs))})
                             ORDER BY c.start_ts DESC""", args + freqs):
-                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"]):
+                    if not (c["tg"] or c["src"] or c["callsign"] or c["who"] or c["tones"]):
                         continue
                     lst = calls.setdefault(c["freq"], [])
-                    key = (c["tg"], c["src"], c["callsign"])
-                    if len(lst) < 6 and key not in [(x.get("tg"), x.get("src"), x.get("callsign")) for x in lst]:
+                    key = (c["tg"], c["src"], c["callsign"], c["tones"])
+                    if len(lst) < 6 and key not in [(x.get("tg"), x.get("src"), x.get("callsign"), x.get("tones"))
+                                                    for x in lst]:
                         lst.append({k: v for k, v in dict(c).items() if k != "freq" and v not in (None, "", 0)})
                 for d in items:
                     ls = last.get(d["last_id"], {})
@@ -315,8 +321,8 @@ class Store:
         if bank:
             w.append("s.bank=?"); a.append(bank)
         if q:
-            w.append("(c.tg=? OR c.src=? OR c.callsign LIKE ? OR c.who LIKE ? OR c.tg_name LIKE ?)")
-            a += [q, q, f"%{q}%", f"%{q}%", f"%{q}%"]
+            w.append("(c.tg=? OR c.src=? OR c.callsign LIKE ? OR c.who LIKE ? OR c.tg_name LIKE ? OR c.tones LIKE ?)")
+            a += [q, q, f"%{q}%", f"%{q}%", f"%{q}%", f"%{q}%"]
         where = (" WHERE " + " AND ".join(w)) if w else ""
         sql = f"FROM calls c LEFT JOIN sessions s ON s.id=c.session_id{where}"
         with self.lock:
@@ -336,12 +342,12 @@ class Store:
         buf = io.StringIO()
         w = csv.writer(buf, delimiter=";")
         w.writerow(["inizio", "durata_s", "freq_mhz", "modo", "slot", "talkgroup", "nome_tg",
-                    "id", "nominativo", "chi", "cifrata", "audio"])
+                    "id", "nominativo", "chi", "cifrata", "audio", "toni"])
         for d in data:
             w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(d["start_ts"])), d["duration"],
                         f"{d['freq'] / 1e6:.5f}", d["mode"] or "", d["slot"] or "", d["tg"] or "",
                         d["tg_name"] or "", d["src"] or "", d["callsign"] or "", d["who"] or "",
-                        "sì" if d["enc"] else "", d["audio"] or ""])
+                        "sì" if d["enc"] else "", d["audio"] or "", d.get("tones") or ""])
         return buf.getvalue()
 
     # --- ACARS ------------------------------------------------------------------

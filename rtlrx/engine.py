@@ -13,6 +13,7 @@ import numpy as np
 
 from . import devices, dsp
 from .learn import SPUR_HOLD_WIDTH, ScanLearn, channel_width
+from .tones import ToneDecoder
 from .acars import AcarsRunner
 from .adsb import AdsbRunner
 from .dab import CHANNELS as DAB_CHANNELS, DabRunner
@@ -198,6 +199,8 @@ class ListenChain:
             self.ch2 = dsp.DecimatingFIR(dsp.lowpass(float(np.clip(bw * 0.42, 2600.0, 7000.0)), 48_000, 127),
                                          1, np.complex64)
         self.fm = dsp.FMDemod()
+        # toni delle chiamate FM (CTCSS, DCS, DTMF, selettive): sul discriminatore, prima del passa-alto
+        self.tones = ToneDecoder(CHAN_FS) if mode in ("FM", "AUTO") else None
         self.aud = dsp.DecimatingFIR(dsp.audio_taps(48_000), 3, np.float32)
         self.hp = dsp.DecimatingFIR(dsp.highpass(300, 16_000, 129), 1, np.float32)
         self.am_dc = None
@@ -1625,7 +1628,7 @@ class Engine(threading.Thread):
                "tg": call.get("tg"), "src": call.get("src"),
                "callsign": ident["callsign"] or (cw_callsign(call["cw_text"]) if call.get("cw_text") else None),
                "who": call.get("cw_text") or ident["who"], "tg_name": ident["tg_name"], "enc": int(bool(call.get("enc"))),
-               "audio": audio}
+               "audio": audio, "tones": call.get("tones")}
         row["id"] = self.store.add_call(row)
         row["duration"] = round(dur, 1)
         self.ev.emit(dict(row, t="call"))
@@ -1664,7 +1667,8 @@ class Engine(threading.Thread):
             out.append({"slot": call.get("slot"), "mode": call.get("mode"), "tg": call.get("tg"),
                         "src": call.get("src"), "tg_name": ident["tg_name"], "who": ident["who"],
                         "enc": bool(call.get("enc")), "ignore": ident["ignore"],
-                        "dur": round(now - call["start"], 1), "cc": call.get("cc"), "ran": call.get("ran")})
+                        "dur": round(now - call["start"], 1), "cc": call.get("cc"), "ran": call.get("ran"),
+                        "tones": call.get("tones")})
         return sorted(out, key=lambda x: x["slot"] or "")
 
     def _afc_on(self, c):
@@ -1818,9 +1822,14 @@ class Engine(threading.Thread):
                              "mode": c.mode if c.mode in ("AM", "CW", "APRS") else "FM", "enc": False}
                 if c.morse is not None:
                     c.fm_call["cw_mark"] = c.morse.total
+                if c.tones is not None:
+                    c.tones.reset()
                 if self.recorder is not None and self.recorder.enabled(fm=True):
                     self.recorder.start(c.fm_call["uid"], now)
             c.fm_call["last"] = now
+            if c.tones is not None and c.fm_call["mode"] == "FM" and lcfg.get("tones", True):
+                c.tones.process(d)
+                c.fm_call["tones"] = c.tones.text() or None
             if self.recorder is not None:
                 self.recorder.write(c.fm_call["uid"], 16000, pcm)
         if c.fm_call and c.morse is not None:
@@ -1828,6 +1837,9 @@ class Engine(threading.Thread):
             if txt:
                 c.fm_call["cw_text"] = txt[-200:]
         if c.fm_call and (digital or now - c.fm_call["last"] > 1.5):
+            if c.tones is not None and c.fm_call.get("mode") == "FM" and lcfg.get("tones", True):
+                c.tones.finish()            # chiude una selettiva arrivata proprio in fondo
+                c.fm_call["tones"] = c.tones.text() or None
             self._finish_call(c.fm_call, c.freq, fm=True, discard=digital)
             c.fm_call = None
 

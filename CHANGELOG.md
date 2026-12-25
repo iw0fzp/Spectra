@@ -2,6 +2,22 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Toni e selettive delle chiamate FM nel registro (v7.35): per ogni chiamata FM, in ascolto e nelle soste dello
+scanner, Spectra riconosce il subtono CTCSS (50 toni standard) o il codice DCS (104 codici, polarità N/I, parola
+Golay a 134,4 bit/s), le cifre DTMF e le chiamate selettive a cinque toni CCIR-1, CCIR-2, ZVEI1, ZVEI2, ZVEI3 ed
+EEA, con il tono di ripetizione sciolto. Si vedono in diretta accanto alla chiamata e restano nel registro
+(nuova colonna, ricercabile, esportata nel CSV; i registri esistenti si aggiornano da soli). Si lavora
+sull'uscita del discriminatore, prima del filtro che toglie i subtoni dall'audio. Contro i falsi: il subtono
+deve essere una riga sola che porta gran parte dell'energia sotto i 260 Hz e restare per metà della chiamata;
+il DCS vale solo se la stessa parola si ripete tre volte esatta a 23 bit di distanza, e quando c'è un DCS il
+CTCSS non si cerca (le sue righe spettrali lo ingannerebbero); una cifra DTMF deve avere le due frequenze entro
+il 2% (misurate dallo sfasamento, non solo dal filtro) ed essere isolata da silenzio o da altre cifre; una
+selettiva deve avere almeno cinque toni di durata coerente. Verificato con circa tre minuti di parlato
+sintetico (voci maschili e femminili, velocità diverse) e con suoni musicali: nessun tono falso. Riconoscimento completo fino a circa 7 dB di
+rapporto portante/rumore; con evanescenza da mezzo mobile si perde qualche cifra ma non compaiono cifre o
+numeri sbagliati. Le prove dei toni sono entrate nella batteria di sensibilità. Si spegne in Impostazioni →
+Avanzate → Ascolto. Idea ripresa da OnAir SDR (scritto da zero per Spectra).
+
 Prove di sensibilità con valori di riferimento (v7.34): nuova cartella tests/sens con una batteria che genera
 segnali difficili e li passa nella stessa catena d'ascolto di Spectra (riduzione del campionamento, mixer, filtri
 di canale, discriminatore, AFC, squelch del CW), sia per le RTL-SDR (960 kS/s, 8 bit) sia per l'Airspy Mini
