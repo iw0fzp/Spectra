@@ -9,7 +9,7 @@ cat > README.md <<'__SPECTRA_FINE_FILE__'
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.36, creato da IW0FZP.
+tablet o telefono). Versione 7.37, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -1144,6 +1144,16 @@ cat > CHANGELOG.md <<'__SPECTRA_FINE_FILE__'
 # Novità delle versioni
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
+
+Cursore di sintonia (v7.37). Portando il cursore su un segnale vicino al centro della banda mostrata, Spectra
+doveva risintonizzare la chiavetta per evitare il picco della componente continua delle RTL-SDR e la spostava
+di 60 kHz: lo spettro scorreva sotto il dito e, dopo un secondo e mezzo, il cursore saltava lontano da dove
+lo si era lasciato, come se tornasse indietro. Ora la chiavetta si sposta solo del minimo indispensabile
+(metà canale più 7,5 kHz, dalla parte dov'era) e il cursore segue lo spettro appena il ricevitore è arrivato
+sulla frequenza, senza salti. Inoltre il campo Frequenza segue il cursore: prima restava sulla frequenza
+iniziale, e i tasti ±12,5k, Ascolta e Memorizza ripartivano da quella (Memorizza salvava la frequenza
+sbagliata). Verificato nel browser, con mouse e con tocco su schermo da telefono, con trascinamenti ripetuti
+in tutta la banda: frequenza del ricevitore, posizione del cursore e campo sempre allineati.
 
 DMR e altri modi digitali con la chiavetta fuori frequenza (v7.36). Ricerca larga della portante: l'AFC
 correggeva al massimo un terzo del canale (4,4 kHz), quindi con una chiavetta senza TCXO e il PPM non regolato
@@ -2579,7 +2589,7 @@ __SPECTRA_FINE_FILE__
 
 cat > rtlrx/__init__.py <<'__SPECTRA_FINE_FILE__'
 """Spectra: ricevitore/scanner RTL-SDR via web per Raspberry Pi."""
-__version__ = "7.36"
+__version__ = "7.37"
 __author__ = "IW0FZP"
 __SPECTRA_FINE_FILE__
 
@@ -8651,6 +8661,14 @@ class Engine(threading.Thread):
         dc_hit = self.model_info["driver"] == "rtl" and abs(center - freq) < c.bw / 2 + 5_000
         if rng and rng[0] <= freq <= rng[1] and not dc_hit:
             c.offset = center - freq
+        elif rng and rng[0] <= freq <= rng[1]:
+            # sul picco centrale: si sposta la chiavetta il minimo indispensabile, dalla parte dov'era, così lo
+            # spettro sullo schermo scorre di una decina di kHz e non di 60 (il cursore resta sotto il dito)
+            guard = int(c.bw / 2 + 7_500)
+            new_center = freq + (guard if center >= freq else -guard)
+            c.offset = new_center - freq
+            self.sdr.center_freq = new_center
+            self._async_flush()
         else:
             c.offset = int(self.cfg.section("device").get("offset_hz", 60000))
             if self.agc is not None:
@@ -13507,7 +13525,7 @@ cat > static/index.html <<'__SPECTRA_FINE_FILE__'
 </head>
 <body>
 <header>
-  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.36</span><span class="by">creato da IW0FZP</span></span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="46" height="46"><span class="name">Spectra</span><span class="meta"><span id="ver" class="ver">v7.37</span><span class="by">creato da IW0FZP</span></span></div>
   <div class="hbar">
   <div id="badge" class="badge idle">FERMO</div>
   <div id="usbBadge" class="usbicon off" title="Chiavetta dati assente: registro e audio vanno sulla scheda SD" role="img" aria-label="Chiavetta dati"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="9" width="10" height="13" rx="2" fill="currentColor"/><rect x="8.5" y="2" width="7" height="7.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="10.3" y="4" width="1.4" height="2" fill="currentColor"/><rect x="12.3" y="4" width="1.4" height="2" fill="currentColor"/></svg></div>
@@ -15084,7 +15102,15 @@ function syncTune(m) {
   $('.tune-off-l', tr).style.width = Math.max(0, tuneF2X(l[0])) + 'px';
   $('.tune-off-r', tr).style.width = Math.max(0, tunePW() - tuneF2X(l[1])) + 'px';
   if (tuneWant !== null && !tuneBusy && Math.abs(m.freq - tuneWant) < 1) { tuneWant = null; tuneSent = null; }   // il motore è arrivato
-  if (!tuneDrag && Date.now() - tuneUser > 1500) { tunePreview = null; tuneShow(m.freq); }
+  // appena il motore è sulla frequenza scelta il cursore segue lo spettro vero (se la chiavetta si è dovuta
+  // spostare di qualche kHz per il picco centrale, cursore e segnale scorrono insieme, senza salti dopo);
+  // altrimenti si aspetta un attimo prima di tornare alla frequenza del motore
+  const arrived = tunePreview !== null && tuneWant === null && Math.abs(m.freq - tunePreview) < 1;
+  if (!tuneDrag && (arrived || Date.now() - tuneUser > 1500)) { tunePreview = null; tuneShow(m.freq); }
+  // il campo Frequenza segue il cursore: i tasti ±12,5k, Ascolta e Memorizza partono da lì
+  const fld = $('#lFreq');
+  if (!tuneDrag && tuneWant === null && document.activeElement !== fld && Math.abs(+fld.value * 1e6 - m.freq) >= 1)
+    fld.value = (m.freq / 1e6).toFixed(5);
 }
 {
   const tr = $('#tuneTrack');

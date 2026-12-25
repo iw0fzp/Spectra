@@ -2555,6 +2555,14 @@ class Engine(threading.Thread):
         dc_hit = self.model_info["driver"] == "rtl" and abs(center - freq) < c.bw / 2 + 5_000
         if rng and rng[0] <= freq <= rng[1] and not dc_hit:
             c.offset = center - freq
+        elif rng and rng[0] <= freq <= rng[1]:
+            # sul picco centrale: si sposta la chiavetta il minimo indispensabile, dalla parte dov'era, così lo
+            # spettro sullo schermo scorre di una decina di kHz e non di 60 (il cursore resta sotto il dito)
+            guard = int(c.bw / 2 + 7_500)
+            new_center = freq + (guard if center >= freq else -guard)
+            c.offset = new_center - freq
+            self.sdr.center_freq = new_center
+            self._async_flush()
         else:
             c.offset = int(self.cfg.section("device").get("offset_hz", 60000))
             if self.agc is not None:

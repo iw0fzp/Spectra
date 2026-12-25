@@ -533,7 +533,15 @@ function syncTune(m) {
   $('.tune-off-l', tr).style.width = Math.max(0, tuneF2X(l[0])) + 'px';
   $('.tune-off-r', tr).style.width = Math.max(0, tunePW() - tuneF2X(l[1])) + 'px';
   if (tuneWant !== null && !tuneBusy && Math.abs(m.freq - tuneWant) < 1) { tuneWant = null; tuneSent = null; }   // il motore è arrivato
-  if (!tuneDrag && Date.now() - tuneUser > 1500) { tunePreview = null; tuneShow(m.freq); }
+  // appena il motore è sulla frequenza scelta il cursore segue lo spettro vero (se la chiavetta si è dovuta
+  // spostare di qualche kHz per il picco centrale, cursore e segnale scorrono insieme, senza salti dopo);
+  // altrimenti si aspetta un attimo prima di tornare alla frequenza del motore
+  const arrived = tunePreview !== null && tuneWant === null && Math.abs(m.freq - tunePreview) < 1;
+  if (!tuneDrag && (arrived || Date.now() - tuneUser > 1500)) { tunePreview = null; tuneShow(m.freq); }
+  // il campo Frequenza segue il cursore: i tasti ±12,5k, Ascolta e Memorizza partono da lì
+  const fld = $('#lFreq');
+  if (!tuneDrag && tuneWant === null && document.activeElement !== fld && Math.abs(+fld.value * 1e6 - m.freq) >= 1)
+    fld.value = (m.freq / 1e6).toFixed(5);
 }
 {
   const tr = $('#tuneTrack');

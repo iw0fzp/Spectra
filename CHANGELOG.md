@@ -2,6 +2,16 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Cursore di sintonia (v7.37). Portando il cursore su un segnale vicino al centro della banda mostrata, Spectra
+doveva risintonizzare la chiavetta per evitare il picco della componente continua delle RTL-SDR e la spostava
+di 60 kHz: lo spettro scorreva sotto il dito e, dopo un secondo e mezzo, il cursore saltava lontano da dove
+lo si era lasciato, come se tornasse indietro. Ora la chiavetta si sposta solo del minimo indispensabile
+(metà canale più 7,5 kHz, dalla parte dov'era) e il cursore segue lo spettro appena il ricevitore è arrivato
+sulla frequenza, senza salti. Inoltre il campo Frequenza segue il cursore: prima restava sulla frequenza
+iniziale, e i tasti ±12,5k, Ascolta e Memorizza ripartivano da quella (Memorizza salvava la frequenza
+sbagliata). Verificato nel browser, con mouse e con tocco su schermo da telefono, con trascinamenti ripetuti
+in tutta la banda: frequenza del ricevitore, posizione del cursore e campo sempre allineati.
+
 DMR e altri modi digitali con la chiavetta fuori frequenza (v7.36). Ricerca larga della portante: l'AFC
 correggeva al massimo un terzo del canale (4,4 kHz), quindi con una chiavetta senza TCXO e il PPM non regolato
 (20 ppm sono 8,7 kHz a 433 MHz) il segnale restava fuori e non si decodificava niente. Ora, finché l'errore della
