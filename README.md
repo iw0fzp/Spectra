@@ -1,7 +1,7 @@
 # Spectra
 
 Ricevitore e scanner VHF/UHF per Raspberry Pi 4 con una chiavetta RTL-SDR, comandato dal browser (computer,
-tablet o telefono). Versione 7.33, creato da IW0FZP.
+tablet o telefono). Versione 7.34, creato da IW0FZP.
 
 ![Spectra in ascolto su un ponte DMR: frequenza, S-meter, talkgroup e ID della chiamata, spettro del canale](docs/schermata.jpg)
 
@@ -477,6 +477,7 @@ system/spectra-wifi-auto  sceglie all'avvio tra Wi-Fi di casa e hotspot
 system/spectra-net    operazioni di sistema consentite a Spectra (ora, hotspot, aggiornamento del sistema, riavvio e spegnimento)
 rtlrx/config.py    configurazione e banchi (data/config.json)
 rtlrx/sim.py       chiavetta simulata
+tests/sens/        prove di sensibilità della catena d'ascolto con valori di riferimento (vedi il suo README)
 static/            interfaccia web, icone e manifest
 data/              config.json (sulla SD)
 /mnt/spectra/spectra-data/   registro.db, radioid.db, audio/, backup/ (sulla chiavetta)

@@ -529,6 +529,10 @@ Da SSH si può aggiornare anche con `cd ~/spectra && git pull && sudo systemctl 
 - **Birdie.** Le portanti spurie fisse della chiavetta vanno escluse con ⛔.
 - **NXDN48 e dPMR** usano canali da 6,25 kHz: crea il banco con passo e banda 6,25.
 - **DMR**: se dsd-fme fatica, prova digiham (Impostazioni → Avanzate → Decoder DMR) e confronta.
+- **Prove di sensibilità.** Chi modifica il codice di Spectra trova in `tests/sens/` una batteria che misura la
+  ricezione di DMR, FM e CW in condizioni difficili (rumore, scostamento di frequenza, evanescenza, canale accanto,
+  segnale forte vicino) per le RTL-SDR e per l'Airspy Mini, senza chiavetta, e segnala se qualcosa è peggiorato
+  rispetto ai valori di riferimento. Istruzioni nel README della cartella.
 
 ## 22. Problemi frequenti
 

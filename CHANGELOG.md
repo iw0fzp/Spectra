@@ -2,6 +2,19 @@
 
 Dalla più recente; le versioni precedenti alla 5.8 non sono elencate.
 
+Prove di sensibilità con valori di riferimento (v7.34): nuova cartella tests/sens con una batteria che genera
+segnali difficili e li passa nella stessa catena d'ascolto di Spectra (riduzione del campionamento, mixer, filtri
+di canale, discriminatore, AFC, squelch del CW), sia per le RTL-SDR (960 kS/s, 8 bit) sia per l'Airspy Mini
+(3 MS/s, 12 bit). Misura le trame voce DMR decodificate da dsd-fme con il codice colore giusto e da digiham, il
+SINAD dell'audio FM e i caratteri CW giusti, con rumore crescente, scostamento di frequenza, orologio del
+trasmettitore sbagliato, evanescenza da mezzo mobile, rumore di fase, canale accanto più forte e segnale forte a
+300 kHz. I risultati si confrontano con i valori salvati in baseline.json: oltre la tolleranza (5 punti per il
+DMR, 1,5 dB per l'FM, 10 punti per il CW) la prova fallisce e dice quale misura è peggiorata. Due livelli,
+rapido (circa 3 minuti) e completo; a codice invariato i numeri escono identici. Verificato allargando e
+stringendo apposta il filtro di canale: la batteria se ne accorge in entrambi i casi, proprio nei punti vicini
+alla soglia. Le prove DMR richiedono una registrazione del discriminatore indicata dall'utente. Idea ripresa da
+OnAir SDR.
+
 Scanner che impara: soglia per canale e spurie escluse da sole (v7.33). Soglia per canale: ogni canale impara
 il proprio fondo (la mediana del suo SNR quando non c'è un segnale) e quanto oscilla, solo dalle misure sotto la
 soglia, così una portante sempre presente sopra soglia non diventa mai «fondo» e continua a essere rilevata; un
